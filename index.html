@@ -161,6 +161,9 @@ const members = new Map(); // peerId -> {conn,name,inVC,muted,lobby,call,audio,a
 let localStream = null, inVC = false, muted = false, audioCtx = null, myAnalyser = null;
 let joinTimer = null;
 
+// 同じタブで別の招待リンクを開いたときは読み込み直す
+addEventListener('hashchange', () => location.reload());
+
 /* ---------- 入室画面 ---------- */
 const randName = () => 'Guest' + Math.floor(1000 + Math.random() * 9000);
 if (roomCode) {

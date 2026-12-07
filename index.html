@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>LinkRoom</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{
+  --bg:#0d0f14;--panel:#151923;--panel2:#1c2130;--line:#262c3d;
+  --text:#e6e9f2;--sub:#8a93a8;--accent:#4f8cff;--ok:#3ddc97;--ng:#ff5c6c;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:15px;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
+input,textarea{font:inherit;color:var(--text)}
+.hidden{display:none!important}
+
+/* ---------- entry ---------- */
+#entry{height:100%;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:28px;width:100%;max-width:380px}
+.card h1{font-size:22px;letter-spacing:.5px;margin-bottom:4px}
+.card p{color:var(--sub);font-size:13px;margin-bottom:20px;line-height:1.6}
+.hint{font-size:11px;color:var(--sub);margin-top:6px;line-height:1.5}
+.card label{display:block;font-size:12px;color:var(--sub);margin-bottom:6px}
+.field{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:11px 12px;outline:none}
+.field:focus{border-color:var(--accent)}
+.btn{display:block;width:100%;margin-top:14px;background:var(--accent);color:#fff;border-radius:8px;padding:12px;font-weight:600}
+.btn:disabled{opacity:.5}
+.btn.ghost{background:var(--panel2)}
+#entryStatus{margin-top:12px;font-size:12px;color:var(--sub);min-height:1em}
+
+/* ---------- app ---------- */
+#app{height:100%;display:grid;grid-template-rows:auto 1fr;grid-template-columns:240px 1fr}
+header{grid-column:1/3;display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.logo{font-weight:700;letter-spacing:.5px}
+.room{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--sub);background:var(--bg);padding:4px 8px;border-radius:6px}
+.hbtn{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px}
+.hbtn:hover{border-color:var(--accent)}
+.spacer{flex:1}
+#nameBox{display:flex;align-items:center;gap:6px}
+#nameBox input{width:150px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;outline:none}
+#nameBox input:focus{border-color:var(--accent)}
+
+aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.sec{padding:12px 14px 6px;font-size:11px;color:var(--sub);letter-spacing:1px}
+#members{flex:1;overflow-y:auto;padding:0 8px}
+.mem{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px}
+.mem:hover{background:var(--panel2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex-shrink:0}
+.mname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.me-tag{font-size:10px;color:var(--sub);margin-left:4px}
+/* voice meter */
+.meter{display:flex;align-items:flex-end;gap:2px;height:16px;width:22px;--lvl:0}
+.meter i{display:block;width:3px;border-radius:2px;background:var(--ok);height:3px;transition:height .06s linear}
+.meter i:nth-child(1){height:calc(3px + var(--lvl)*7px)}
+.meter i:nth-child(2){height:calc(3px + var(--lvl)*13px)}
+.meter i:nth-child(3){height:calc(3px + var(--lvl)*10px)}
+.meter i:nth-child(4){height:calc(3px + var(--lvl)*5px)}
+.meter.muted i{background:var(--ng);height:3px!important}
+.vcbar{padding:12px;border-top:1px solid var(--line);display:flex;gap:8px}
+.vcbar button{flex:1;padding:10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font-size:13px}
+#vcBtn.on{background:var(--ng);border-color:var(--ng);color:#fff}
+#vcBtn.off{background:var(--ok);border-color:var(--ok);color:#06231a;font-weight:600}
+#muteBtn.on{border-color:var(--ng);color:var(--ng)}
+
+main{display:flex;flex-direction:column;min-height:0;min-width:0}
+#log{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.msg{line-height:1.55;word-break:break-word}
+.msg .who{font-weight:700;margin-right:8px}
+.msg .time{font-size:10px;color:var(--sub);margin-left:6px}
+.msg .media{display:block;margin-top:6px;max-width:min(360px,100%);max-height:320px;border-radius:8px;border:1px solid var(--line);background:#000}
+.msg .dl{display:inline-block;margin-top:4px;font-size:12px;color:var(--accent)}
+.sys{color:var(--sub);font-size:12px;text-align:center;padding:2px 0}
+#inputBar{display:flex;gap:8px;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel);align-items:flex-end}
+#msgIn{flex:1;resize:none;max-height:120px;min-height:42px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none;line-height:1.4}
+#msgIn:focus{border-color:var(--accent)}
+.ibtn{width:42px;height:42px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);font-size:18px;flex-shrink:0}
+#sendBtn{background:var(--accent);border-color:var(--accent);color:#fff;font-size:15px;width:56px}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+#toast.show{opacity:1}
+#drop{position:fixed;inset:0;background:rgba(79,140,255,.15);border:3px dashed var(--accent);display:none;align-items:center;justify-content:center;font-size:20px;z-index:8;pointer-events:none}
+
+/* ---------- mobile ---------- */
+@media (max-width:720px){
+  #app{grid-template-columns:1fr;grid-template-rows:auto auto 1fr}
+  header{grid-column:1}
+  #nameBox input{width:120px}
+  aside{border-right:none;border-bottom:1px solid var(--line);flex-direction:row;align-items:center}
+  aside .sec{display:none}
+  #members{display:flex;overflow-x:auto;padding:6px;gap:4px;flex:1}
+  .mem{flex-shrink:0;background:var(--panel2);padding:5px 9px}
+  .mname{max-width:110px;font-size:13px}
+  .vcbar{border-top:none;padding:6px 8px;flex-shrink:0}
+  .vcbar button{padding:8px 10px;flex:none}
+}
+</style>
+</head>
+<body>
+
+<!-- 入室画面 -->
+<div id="entry">
+  <div class="card">
+    <h1>LinkRoom</h1>
+    <p id="entryDesc">リンクを渡すだけで話せるルーム。<br>会話はサーバーに保存されず、全員が抜けると消えます。</p>
+    <label for="nameIn">あなたの名前</label>
+    <input id="nameIn" class="field" maxlength="24" placeholder="例：Steve67" autocomplete="off">
+    <div class="hint">チャットやVCでみんなに表示される名前です（あとで変更できます）。ルームは自動で作られます。</div>
+    <button id="enterBtn" class="btn">ルームを作る</button>
+    <div id="entryStatus"></div>
+  </div>
+</div>
+
+<!-- メイン画面 -->
+<div id="app" class="hidden">
+  <header>
+    <span class="logo">LinkRoom</span>
+    <span class="room" id="roomLabel"></span>
+    <button class="hbtn" id="copyBtn">招待リンクをコピー</button>
+    <span class="spacer"></span>
+    <div id="nameBox">
+      <input id="nameEdit" maxlength="24" autocomplete="off">
+      <button class="hbtn" id="nameSave">変更</button>
+    </div>
+    <button class="hbtn" id="leaveBtn">退出</button>
+  </header>
+  <aside>
+    <div class="sec">MEMBERS</div>
+    <div id="members"></div>
+    <div class="vcbar">
+      <button id="vcBtn" class="off">🎙 VC参加</button>
+      <button id="muteBtn" class="hidden">ミュート</button>
+    </div>
+  </aside>
+  <main>
+    <div id="log"></div>
+    <div id="inputBar">
+      <button class="ibtn" id="attachBtn" title="画像・動画を送る">＋</button>
+      <input type="file" id="fileIn" accept="image/*,video/*" multiple class="hidden">
+      <textarea id="msgIn" rows="1" placeholder="メッセージ"></textarea>
+      <button class="ibtn" id="sendBtn">送信</button>
+    </div>
+  </main>
+</div>
+<div id="toast"></div>
+<div id="drop">ドロップして送信</div>
+
+<script>
+(() => {
+'use strict';
+const PREFIX = 'linkroom-v1-';
+const MAX_FILE = 25 * 1024 * 1024; // 25MB
+const $ = id => document.getElementById(id);
+
+let roomCode = (location.hash || '').replace('#', '').trim();
+let myName = '';
+let peer = null;          // 自分の本体
+let lobbyPeer = null;     // 新しく来た人に名簿を渡す受付役
+const members = new Map(); // peerId -> {conn,name,inVC,muted,lobby,call,audio,an,el}
+let localStream = null, inVC = false, muted = false, audioCtx = null, myAnalyser = null;
+let joinTimer = null;
+
+/* ---------- 入室画面 ---------- */
+const randName = () => 'Guest' + Math.floor(1000 + Math.random() * 9000);
+if (roomCode) {
+  $('enterBtn').textContent = '入室する';
+  $('entryDesc').innerHTML = 'ルーム <b>' + escapeHtml(roomCode) + '</b> に招待されています。';
+}
+$('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('enterBtn').click(); });
+$('enterBtn').onclick = () => {
+  myName = ($('nameIn').value.trim() || randName()).slice(0, 24);
+  if (!roomCode) {
+    roomCode = Math.random().toString(36).slice(2, 8);
+    try { history.replaceState(null, '', '#' + roomCode); } catch (e) {}
+  }
+  $('enterBtn').disabled = true;
+  $('entryStatus').textContent = '接続中…';
+  start();
+};
+
+/* ---------- 接続 ---------- */
+const lobbyId = () => PREFIX + roomCode;
+
+function start() {
+  peer = new Peer();
+  peer.on('open', () => {
+    $('entry').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    $('roomLabel').textContent = '#' + roomCode;
+    $('nameEdit').value = myName;
+    renderMembers();
+    sys('ルーム #' + roomCode + ' に入りました');
+    joinLobby();
+  });
+  peer.on('connection', setupConn);
+  peer.on('call', onIncomingCall);
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
+  peer.on('error', e => {
+    if (e.type === 'peer-unavailable') {
+      if (String(e.message).includes(lobbyId())) claimLobby();
+    } else if (['network', 'server-error', 'socket-error', 'browser-incompatible'].includes(e.type)) {
+      $('entryStatus').textContent = '接続に失敗しました（' + e.type + '）。Claudeのプレビューでは動きません。公開したURLで開いてください。';
+      $('enterBtn').disabled = false;
+      try { peer.destroy(); } catch (x) {}
+      toast('接続エラー: ' + e.type);
+    }
+  });
+}
+
+// 受付に名簿をもらいに行く。受付がいなければ自分が受付になる
+function joinLobby() {
+  if (lobbyPeer) return;
+  const lc = peer.connect(lobbyId(), { reliable: true });
+  clearTimeout(joinTimer);
+  joinTimer = setTimeout(() => { try { lc.close(); } catch (e) {} claimLobby(); }, 8000);
+  lc.on('data', d => {
+    if (d && d.t === 'list') {
+      clearTimeout(joinTimer);
+      d.ids.forEach(connectTo);
+      setTimeout(() => lc.close(), 500);
+    }
+  });
+}
+
+function claimLobby() {
+  if (lobbyPeer) return;
+  clearTimeout(joinTimer);
+  lobbyPeer = new Peer(lobbyId());
+  lobbyPeer.on('open', () => broadcast({ t: 'lobby', v: true }));
+  lobbyPeer.on('connection', c => {
+    c.on('open', () => {
+      c.send({ t: 'list', ids: [peer.id, ...members.keys()] });
+      setTimeout(() => c.close(), 3000);
+    });
+  });
+  lobbyPeer.on('disconnected', () => { try { lobbyPeer.reconnect(); } catch (e) {} });
+  lobbyPeer.on('error', e => {
+    if (e.type === 'unavailable-id') {   // 他の人が先に受付になった
+      lobbyPeer.destroy(); lobbyPeer = null;
+      setTimeout(joinLobby, 500 + Math.random() * 1000);
+    }
+  });
+}
+
+function connectTo(id) {
+  if (!id || id === peer.id || members.has(id)) return;
+  setupConn(peer.connect(id, { reliable: true }));
+}
+
+function setupConn(c) {
+  c.on('open', () => {
+    const old = members.get(c.peer);
+    if (old && old.conn && old.conn.open && old.conn !== c) { c.close(); return; }
+    members.set(c.peer, Object.assign(old || { name: '…', inVC: false, muted: false, lobby: false }, { conn: c }));
+    c.send({ t: 'hello', name: myName, vc: inVC, muted, lobby: !!lobbyPeer });
+    renderMembers();
+  });
+  c.on('data', d => onData(c.peer, d));
+  c.on('close', () => removeMember(c.peer));
+  c.on('error', () => removeMember(c.peer));
+}
+
+function removeMember(id) {
+  const m = members.get(id);
+  if (!m) return;
+  members.delete(id);
+  closeCall(m);
+  if (m.name !== '…') sys(m.name + ' が退出しました');
+  renderMembers();
+  if (m.lobby) setTimeout(joinLobby, 300 + Math.random() * 1500); // 受付が抜けたら引き継ぐ
+}
+
+function broadcast(obj) {
+  members.forEach(m => { if (m.conn && m.conn.open) { try { m.conn.send(obj); } catch (e) {} } });
+}
+
+/* ---------- 受信 ---------- */
+function onData(id, d) {
+  const m = members.get(id);
+  if (!m || !d || typeof d !== 'object') return;
+  switch (d.t) {
+    case 'hello': {
+      const first = m.name === '…';
+      m.name = clean(d.name); m.inVC = !!d.vc; m.muted = !!d.muted; m.lobby = !!d.lobby;
+      if (first) sys(m.name + ' が入室しました');
+      renderMembers(); break;
+    }
+    case 'name': {
+      const before = m.name; m.name = clean(d.name);
+      sys(before + ' → ' + m.name + ' に名前を変更しました');
+      renderMembers(); break;
+    }
+    case 'chat': addMsg(id, m.name, String(d.text || '').slice(0, 4000)); break;
+    case 'file': {
+      if (!(d.data instanceof ArrayBuffer) && !ArrayBuffer.isView(d.data)) break;
+      const blob = new Blob([d.data], { type: String(d.mime || '') });
+      addMedia(id, m.name, blob, String(d.name || 'file')); break;
+    }
+    case 'vc':
+      m.inVC = !!d.v; m.muted = !!d.muted;
+      if (!m.inVC) closeCall(m);
+      sys(m.name + (m.inVC ? ' がVCに参加しました' : ' がVCから抜けました'));
+      renderMembers(); break;
+    case 'mute': m.muted = !!d.v; renderMembers(); break;
+    case 'lobby': m.lobby = !!d.v; break;
+  }
+}
+const clean = s => (String(s || '').trim() || 'Guest').slice(0, 24);
+
+/* ---------- 名前変更 ---------- */
+function saveName() {
+  const n = clean($('nameEdit').value);
+  if (n === myName) return;
+  sys(myName + ' → ' + n + ' に名前を変更しました');
+  myName = n; $('nameEdit').value = n;
+  broadcast({ t: 'name', name: n });
+  renderMembers();
+}
+$('nameSave').onclick = saveName;
+$('nameEdit').addEventListener('keydown', e => { if (e.key === 'Enter') { saveName(); e.target.blur(); } });
+
+/* ---------- チャット ---------- */
+function sendText() {
+  const text = $('msgIn').value.trim();
+  if (!text) return;
+  broadcast({ t: 'chat', text });
+  addMsg(peer.id, myName, text);
+  $('msgIn').value = ''; autoGrow();
+}
+$('sendBtn').onclick = sendText;
+$('msgIn').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendText(); }
+});
+function autoGrow() { const t = $('msgIn'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
+$('msgIn').addEventListener('input', autoGrow);
+
+/* ---------- 画像・動画 ---------- */
+$('attachBtn').onclick = () => $('fileIn').click();
+$('fileIn').onchange = e => { [...e.target.files].forEach(sendFile); e.target.value = ''; };
+$('msgIn').addEventListener('paste', e => {
+  const files = [...(e.clipboardData && e.clipboardData.files || [])];
+  if (files.length) { e.preventDefault(); files.forEach(sendFile); }
+});
+let dragN = 0;
+addEventListener('dragenter', e => { if ($('app').classList.contains('hidden')) return; dragN++; $('drop').style.display = 'flex'; e.preventDefault(); });
+addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').style.display = 'none'; } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault(); dragN = 0; $('drop').style.display = 'none';
+  if ($('app').classList.contains('hidden')) return;
+  [...(e.dataTransfer && e.dataTransfer.files || [])].forEach(sendFile);
+});
+
+async function sendFile(f) {
+  if (!/^(image|video)\//.test(f.type)) { toast('画像か動画だけ送れます'); return; }
+  if (f.size > MAX_FILE) { toast('25MBまでです（' + (f.size / 1048576).toFixed(1) + 'MB）'); return; }
+  toast('送信中… ' + f.name);
+  const buf = await f.arrayBuffer();
+  broadcast({ t: 'file', name: f.name, mime: f.type, data: buf });
+  addMedia(peer.id, myName, f, f.name);
+}
+
+/* ---------- 表示 ---------- */
+function colorOf(id) {
+  let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return 'hsl(' + (h % 360) + ',70%,68%)';
+}
+function msgShell(id, name) {
+  const log = $('log');
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const div = document.createElement('div'); div.className = 'msg';
+  const who = document.createElement('span'); who.className = 'who';
+  who.textContent = name; who.style.color = colorOf(id);
+  div.appendChild(who);
+  log.appendChild(div);
+  return { div, done: () => {
+    const t = document.createElement('span'); t.className = 'time';
+    t.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    div.appendChild(t);
+    if (atBottom || id === (peer && peer.id)) log.scrollTop = log.scrollHeight;
+  } };
+}
+function addMsg(id, name, text) {
+  const s = msgShell(id, name);
+  const sp = document.createElement('span'); sp.textContent = text;
+  s.div.appendChild(sp); s.done();
+}
+function addMedia(id, name, blob, fname) {
+  const s = msgShell(id, name);
+  const url = URL.createObjectURL(blob);
+  let el;
+  if (blob.type.startsWith('image/')) {
+    el = document.createElement('img'); el.alt = fname;
+    el.onload = () => { const l = $('log'); l.scrollTop = l.scrollHeight; };
+    el.onclick = () => window.open(url, '_blank');
+  } else if (blob.type.startsWith('video/')) {
+    el = document.createElement('video'); el.controls = true; el.playsInline = true; el.preload = 'metadata';
+  } else return;
+  el.src = url; el.className = 'media';
+  s.div.appendChild(el);
+  const a = document.createElement('a'); a.className = 'dl'; a.href = url; a.download = fname; a.textContent = '保存';
+  s.div.appendChild(document.createElement('br')); s.div.appendChild(a);
+  s.done();
+}
+function sys(text) {
+  const d = document.createElement('div'); d.className = 'sys'; d.textContent = text;
+  $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight;
+}
+let toastT;
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+function memberRow(id, name, vc, isMuted, isMe) {
+  const row = document.createElement('div'); row.className = 'mem';
+  const dot = document.createElement('span'); dot.className = 'dot';
+  const nm = document.createElement('span'); nm.className = 'mname';
+  nm.textContent = name; nm.style.color = colorOf(id);
+  if (isMe) { const t = document.createElement('span'); t.className = 'me-tag'; t.textContent = '(自分)'; nm.appendChild(t); }
+  row.append(dot, nm);
+  let meter = null;
+  if (vc) {
+    meter = document.createElement('span'); meter.className = 'meter' + (isMuted ? ' muted' : '');
+    meter.innerHTML = '<i></i><i></i><i></i><i></i>';
+    row.appendChild(meter);
+  }
+  return { row, meter };
+}
+let myMeter = null;
+function renderMembers() {
+  const box = $('members'); box.innerHTML = '';
+  const me = memberRow(peer ? peer.id : 'me', myName, inVC, muted, true);
+  box.appendChild(me.row); myMeter = me.meter;
+  members.forEach((m, id) => {
+    if (m.name === '…') return;
+    const r = memberRow(id, m.name, m.inVC, m.muted, false);
+    m.el = r.meter; box.appendChild(r.row);
+  });
+  document.title = 'LinkRoom (' + (members.size + 1) + ')';
+}
+
+/* ---------- 招待リンク ---------- */
+$('copyBtn').onclick = async () => {
+  if (!/^https?:$/.test(location.protocol) || location.origin === 'null') {
+    toast('プレビュー中は招待リンクを作れません。公開したURLで開いてください'); return;
+  }
+  const url = location.origin + location.pathname + '#' + roomCode;
+  try { await navigator.clipboard.writeText(url); toast('招待リンクをコピーしました'); }
+  catch (e) { prompt('このリンクを友達に送ってください', url); }
+};
+$('leaveBtn').onclick = () => { teardown(); location.href = location.pathname; };
+
+/* ---------- ボイスチャット ---------- */
+$('vcBtn').onclick = () => inVC ? leaveVC() : joinVC();
+$('muteBtn').onclick = () => {
+  muted = !muted;
+  if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = !muted);
+  $('muteBtn').classList.toggle('on', muted);
+  $('muteBtn').textContent = muted ? 'ミュート中' : 'ミュート';
+  broadcast({ t: 'mute', v: muted });
+  renderMembers();
+};
+
+async function joinVC() {
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) { toast('マイクが使えません（許可を確認してください）'); return; }
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  myAnalyser = makeAnalyser(localStream);
+  inVC = true; muted = false;
+  $('vcBtn').className = 'on'; $('vcBtn').textContent = 'VC退出';
+  $('muteBtn').classList.remove('hidden', 'on'); $('muteBtn').textContent = 'ミュート';
+  broadcast({ t: 'vc', v: true, muted: false });
+  members.forEach((m, id) => { if (m.inVC) setupCall(peer.call(id, localStream), m); });
+  sys('VCに参加しました');
+  renderMembers(); meterLoop();
+}
+
+function leaveVC() {
+  members.forEach(closeCall);
+  if (localStream) localStream.getTracks().forEach(t => t.stop());
+  localStream = null; myAnalyser = null; inVC = false; muted = false;
+  $('vcBtn').className = 'off'; $('vcBtn').textContent = '🎙 VC参加';
+  $('muteBtn').classList.add('hidden');
+  broadcast({ t: 'vc', v: false });
+  sys('VCから抜けました');
+  renderMembers();
+}
+
+function onIncomingCall(call) {
+  const m = members.get(call.peer);
+  if (!inVC || !localStream || !m) { call.close(); return; }
+  call.answer(localStream);
+  setupCall(call, m);
+}
+
+function setupCall(call, m) {
+  if (m.call && m.call !== call) { try { m.call.close(); } catch (e) {} }
+  m.call = call;
+  call.on('stream', rs => {
+    if (!m.audio) { m.audio = new Audio(); m.audio.autoplay = true; m.audio.playsInline = true; }
+    m.audio.srcObject = rs;
+    m.audio.play().catch(() => toast('音声再生がブロックされました。画面をタップしてください'));
+    m.an = makeAnalyser(rs);
+  });
+  call.on('close', () => { if (m.call === call) closeCall(m); });
+}
+
+function closeCall(m) {
+  if (m.call) { try { m.call.close(); } catch (e) {} m.call = null; }
+  if (m.audio) { m.audio.srcObject = null; m.audio = null; }
+  m.an = null;
+}
+
+function makeAnalyser(stream) {
+  try {
+    const src = audioCtx.createMediaStreamSource(stream);
+    const an = audioCtx.createAnalyser(); an.fftSize = 512;
+    src.connect(an);
+    return { an, buf: new Uint8Array(an.fftSize) };
+  } catch (e) { return null; }
+}
+function level(a) {
+  if (!a) return 0;
+  a.an.getByteTimeDomainData(a.buf);
+  let sum = 0; for (const v of a.buf) { const x = (v - 128) / 128; sum += x * x; }
+  return Math.min(1, Math.sqrt(sum / a.buf.length) * 5);
+}
+function meterLoop() {
+  if (!inVC) { document.querySelectorAll('.meter').forEach(el => el.style.setProperty('--lvl', 0)); return; }
+  if (myMeter) myMeter.style.setProperty('--lvl', muted ? 0 : level(myAnalyser).toFixed(2));
+  members.forEach(m => { if (m.el) m.el.style.setProperty('--lvl', m.muted ? 0 : level(m.an).toFixed(2)); });
+  requestAnimationFrame(meterLoop);
+}
+
+/* ---------- 後片付け ---------- */
+function teardown() {
+  if (localStream) localStream.getTracks().forEach(t => t.stop());
+  try { lobbyPeer && lobbyPeer.destroy(); } catch (e) {}
+  try { peer && peer.destroy(); } catch (e) {}
+}
+addEventListener('pagehide', teardown);
+addEventListener('beforeunload', teardown);
+})();
+</script>
+</body>
+</html>

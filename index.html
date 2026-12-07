@@ -252,16 +252,19 @@ function connectTo(id) {
 }
 
 function setupConn(c) {
+  // 接続ができた時点で登録しておく（あいさつが先に届いても取りこぼさない）
+  const old = members.get(c.peer);
+  if (old && old.conn && old.conn.open && old.conn !== c) { c.close(); return; }
+  members.set(c.peer, Object.assign(old || { name: '…', inVC: false, muted: false, lobby: false }, { conn: c, last: Date.now() }));
   c.on('open', () => {
-    const old = members.get(c.peer);
-    if (old && old.conn && old.conn.open && old.conn !== c) { c.close(); return; }
-    members.set(c.peer, Object.assign(old || { name: '…', inVC: false, muted: false, lobby: false }, { conn: c, last: Date.now() }));
+    const m = members.get(c.peer);
+    if (m) m.last = Date.now();
     c.send({ t: 'hello', name: myName, vc: inVC, muted, lobby: !!lobbyPeer });
     renderMembers();
   });
   c.on('data', d => onData(c.peer, d));
-  c.on('close', () => removeMember(c.peer));
-  c.on('error', () => removeMember(c.peer));
+  c.on('close', () => { const m = members.get(c.peer); if (m && m.conn === c) removeMember(c.peer); });
+  c.on('error', () => { const m = members.get(c.peer); if (m && m.conn === c) removeMember(c.peer); });
 }
 
 function removeMember(id) {
@@ -297,6 +300,8 @@ function onData(id, d) {
     case 'hello': {
       const first = m.name === '…';
       m.name = clean(d.name); m.inVC = !!d.vc; m.muted = !!d.muted; m.lobby = !!d.lobby;
+      // 相手に自分のあいさつが届いていない可能性があるので、1回だけ返す
+      if (!d.ack && m.conn && m.conn.open) m.conn.send({ t: 'hello', ack: true, name: myName, vc: inVC, muted, lobby: !!lobbyPeer });
       if (first) sys(m.name + ' が入室しました');
       renderMembers(); break;
     }

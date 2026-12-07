@@ -252,7 +252,7 @@ function setupConn(c) {
   c.on('open', () => {
     const old = members.get(c.peer);
     if (old && old.conn && old.conn.open && old.conn !== c) { c.close(); return; }
-    members.set(c.peer, Object.assign(old || { name: '…', inVC: false, muted: false, lobby: false }, { conn: c }));
+    members.set(c.peer, Object.assign(old || { name: '…', inVC: false, muted: false, lobby: false }, { conn: c, last: Date.now() }));
     c.send({ t: 'hello', name: myName, vc: inVC, muted, lobby: !!lobbyPeer });
     renderMembers();
   });
@@ -271,6 +271,14 @@ function removeMember(id) {
   if (m.lobby) setTimeout(joinLobby, 300 + Math.random() * 1500); // 受付が抜けたら引き継ぐ
 }
 
+// 生存確認：4秒ごとに送り、15秒反応がない人は退出扱い
+setInterval(() => {
+  if (!peer) return;
+  broadcast({ t: 'ping' });
+  const now = Date.now();
+  members.forEach((m, id) => { if (m.last && now - m.last > 15000) { try { m.conn.close(); } catch (e) {} removeMember(id); } });
+}, 4000);
+
 function broadcast(obj) {
   members.forEach(m => { if (m.conn && m.conn.open) { try { m.conn.send(obj); } catch (e) {} } });
 }
@@ -279,7 +287,10 @@ function broadcast(obj) {
 function onData(id, d) {
   const m = members.get(id);
   if (!m || !d || typeof d !== 'object') return;
+  m.last = Date.now();
   switch (d.t) {
+    case 'bye': removeMember(id); break;
+    case 'ping': break;
     case 'hello': {
       const first = m.name === '…';
       m.name = clean(d.name); m.inVC = !!d.vc; m.muted = !!d.muted; m.lobby = !!d.lobby;
@@ -448,7 +459,10 @@ $('copyBtn').onclick = async () => {
   try { await navigator.clipboard.writeText(url); toast('招待リンクをコピーしました'); }
   catch (e) { prompt('このリンクを友達に送ってください', url); }
 };
-$('leaveBtn').onclick = () => { teardown(); location.href = location.pathname; };
+$('leaveBtn').onclick = () => {
+  broadcast({ t: 'bye' });
+  setTimeout(() => { teardown(); location.href = location.pathname; }, 300);
+};
 
 /* ---------- ボイスチャット ---------- */
 $('vcBtn').onclick = () => inVC ? leaveVC() : joinVC();
@@ -535,7 +549,10 @@ function meterLoop() {
 }
 
 /* ---------- 後片付け ---------- */
+let tornDown = false;
 function teardown() {
+  if (tornDown) return; tornDown = true;
+  broadcast({ t: 'bye' });
   if (localStream) localStream.getTracks().forEach(t => t.stop());
   try { lobbyPeer && lobbyPeer.destroy(); } catch (e) {}
   try { peer && peer.destroy(); } catch (e) {}

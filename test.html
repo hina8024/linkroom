@@ -11,7 +11,7 @@
   --text:#e6e9f2;--sub:#8a93a8;--accent:#4f8cff;--ok:#3ddc97;--ng:#ff5c6c;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%}
+html,body{height:100%;overflow-x:hidden}
 body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:15px;-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 input,textarea{font:inherit;color:var(--text)}
@@ -32,7 +32,7 @@ input,textarea{font:inherit;color:var(--text)}
 #entryStatus{margin-top:12px;font-size:12px;color:var(--sub);min-height:1em}
 
 /* ---------- app ---------- */
-#app{height:100%;display:grid;grid-template-rows:auto 1fr;grid-template-columns:240px 1fr}
+#app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:240px minmax(0,1fr)}
 header{grid-column:1/3;display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
 .logo{font-weight:700;letter-spacing:.5px}
 .room{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--sub);background:var(--bg);padding:4px 8px;border-radius:6px}
@@ -71,14 +71,35 @@ aside{background:var(--panel);border-right:1px solid var(--line);display:flex;fl
 
 main{display:flex;flex-direction:column;min-height:0;min-width:0}
 #log{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
-.msg{line-height:1.55;word-break:break-word}
+.msg{line-height:1.55;overflow-wrap:anywhere;padding:4px 8px;border-radius:8px;cursor:pointer;position:relative}
+.msg:hover{background:rgba(255,255,255,.03)}
+.mhead .body{white-space:pre-wrap}
+.reacts{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.reacts:empty{display:none}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:1px 8px;font-size:13px}
+.chip.mine{border-color:var(--accent);background:rgba(79,140,255,.15)}
+.meta{font-size:10px;color:var(--sub)}
+.meta:empty{display:none}
+.msg.own .meta{color:var(--ok)}
+.acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;padding:6px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;width:max-content;max-width:100%}
+.acts button{font-size:20px;padding:2px 6px;border-radius:6px}
+.acts button:hover{background:var(--line)}
+.acts .edit{font-size:13px;color:var(--accent)}
+#editBar{display:flex;align-items:center;gap:8px;padding:6px 12px;background:rgba(79,140,255,.12);border-top:1px solid var(--accent);font-size:12px;color:var(--accent)}
+#editBar button{margin-left:auto;font-size:12px;color:var(--sub)}
+#viewer{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:20;display:flex;flex-direction:column}
+#viewerBox{flex:1;display:flex;align-items:center;justify-content:center;padding:12px;min-height:0}
+#viewerBox img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px}
+.vtop{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top))}
+#viewerClose{font-size:26px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.12);color:#fff}
+#viewerSave{color:#fff;font-size:14px;background:rgba(255,255,255,.12);padding:8px 14px;border-radius:8px;text-decoration:none}
 .msg .who{font-weight:700;margin-right:8px}
 .msg .time{font-size:10px;color:var(--sub);margin-left:6px}
-.msg .media{display:block;margin-top:6px;max-width:min(360px,100%);max-height:320px;border-radius:8px;border:1px solid var(--line);background:#000}
+.msg .media{display:block;cursor:zoom-in;margin-top:6px;max-width:min(360px,100%);max-height:320px;border-radius:8px;border:1px solid var(--line);background:#000}
 .msg .dl{display:inline-block;margin-top:4px;font-size:12px;color:var(--accent)}
 .sys{color:var(--sub);font-size:12px;text-align:center;padding:2px 0}
 #inputBar{display:flex;gap:8px;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel);align-items:flex-end}
-#msgIn{flex:1;resize:none;max-height:120px;min-height:42px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none;line-height:1.4}
+#msgIn{flex:1;min-width:0;resize:none;max-height:120px;min-height:42px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none;line-height:1.4}
 #msgIn:focus{border-color:var(--accent)}
 .ibtn{width:42px;height:42px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);font-size:18px;flex-shrink:0}
 #sendBtn{background:var(--accent);border-color:var(--accent);color:#fff;font-size:15px;width:56px}
@@ -86,18 +107,43 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 #toast.show{opacity:1}
 #drop{position:fixed;inset:0;background:rgba(79,140,255,.15);border:3px dashed var(--accent);display:none;align-items:center;justify-content:center;font-size:20px;z-index:8;pointer-events:none}
 
+
+/* ---------- 既読・編集・リアクション ---------- */
+.msg{position:relative;border-radius:8px;padding:2px 6px;margin:0 -6px}
+.msg.sel{background:var(--panel2)}
+.msg .meta{font-size:10px;color:var(--sub);margin-left:6px;white-space:nowrap}
+.msg .read{color:var(--ok)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.chips:empty{display:none}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:1px 8px;font-size:13px}
+.chip.mine{border-color:var(--accent);background:rgba(79,140,255,.15)}
+.actbar{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin-top:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px 6px;width:max-content;max-width:100%}
+.actbar button{font-size:18px;padding:2px 5px;border-radius:6px}
+.actbar button:hover{background:var(--panel2)}
+.actbar .edit{font-size:12px;color:var(--accent);margin-left:4px}
+#editBar{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:12px;color:var(--accent);background:var(--panel);border-top:1px solid var(--line)}
+#editBar button{color:var(--sub);font-size:12px;text-decoration:underline}
+
 /* ---------- mobile ---------- */
 @media (max-width:720px){
-  #app{grid-template-columns:1fr;grid-template-rows:auto auto 1fr}
-  header{grid-column:1}
-  #nameBox input{width:120px}
-  aside{border-right:none;border-bottom:1px solid var(--line);flex-direction:row;align-items:center}
-  aside .sec{display:none}
-  #members{display:flex;overflow-x:auto;padding:6px;gap:4px;flex:1}
+  #app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);width:100%}
+  header{grid-column:1;gap:6px 8px;padding:8px 10px}
+  .logo{font-size:14px}
+  #nameBox{flex:1;min-width:0}
+  #nameBox input{flex:1;min-width:0;width:auto}
+  aside{border-right:none;border-bottom:1px solid var(--line);flex-direction:row;align-items:center;min-width:0}
+  aside .sec,.vctip{display:none}
+  #members{display:flex;overflow-x:auto;padding:6px;gap:4px;flex:1;min-width:0}
   .mem{flex-shrink:0;background:var(--panel2);padding:5px 9px}
   .mname{max-width:110px;font-size:13px}
   .vcbar{border-top:none;padding:6px 8px;flex-shrink:0}
   .vcbar button{padding:8px 10px;flex:none}
+  main{min-width:0}
+  #log{padding:10px 6px}
+  .msg .media{max-width:100%}
+  #msgIn,#nameEdit,#nameIn{font-size:16px}
+  #inputBar{padding-left:8px;padding-right:8px}
+  #sendBtn{width:52px}
 }
 </style>
 </head>
@@ -141,6 +187,8 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
   </aside>
   <main>
     <div id="log"></div>
+    <div id="editBar" class="hidden">✏️ メッセージを編集中 <button id="editCancel">やめる</button></div>
+    <div id="editBar" class="hidden">✏ メッセージを編集中<button id="editCancel">キャンセル</button></div>
     <div id="inputBar">
       <button class="ibtn" id="attachBtn" title="画像・動画を送る">＋</button>
       <input type="file" id="fileIn" accept="image/*,video/*" multiple class="hidden">
@@ -150,6 +198,10 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
   </main>
 </div>
 <div id="toast"></div>
+<div id="viewer" class="hidden">
+  <div class="vtop"><a id="viewerSave" href="#">保存</a><button id="viewerClose" aria-label="閉じる">✕</button></div>
+  <div id="viewerBox"></div>
+</div>
 <div id="drop">ドロップして送信</div>
 
 <script>
@@ -336,9 +388,32 @@ async function onMessage(payload) {
       if (!isNew && before !== m.name) sys(before + ' → ' + m.name + ' に名前を変更しました');
       renderMembers(); break;
     }
-    case 'chat':
+    case 'chat': {
       if (isNew) renderMembers();
-      addMsg(id, m.name, String(d.text || '').slice(0, 4000)); break;
+      const mid = cleanMid(d.mid) || rand(10);
+      if (msgs.has(mid)) break;
+      addMsg(id, m.name, String(d.text || '').slice(0, 4000), mid);
+      markSeen(mid);
+      break;
+    }
+    case 'edit': {
+      const e = msgs.get(cleanMid(d.mid));
+      if (e && e.from === id && e.isText) {
+        e.text = String(d.text || '').slice(0, 4000); e.body.textContent = e.text; e.edited = true; renderMeta(e);
+      }
+      break;
+    }
+    case 'react': {
+      const e = msgs.get(cleanMid(d.mid));
+      if (e) applyReact(e, id, String(d.e || ''), !!d.on);
+      break;
+    }
+    case 'read':
+      if (Array.isArray(d.ids)) d.ids.slice(0, 100).forEach(x => {
+        const e = msgs.get(cleanMid(x));
+        if (e && e.own && !e.readers.has(id)) { e.readers.add(id); renderMeta(e); }
+      });
+      break;
     case 'fc': onChunk(id, m, d, bin); break;
     case 'vc':
       m.inVC = !!d.v; m.muted = !!d.muted;
@@ -358,9 +433,10 @@ function onChunk(id, m, d, bin) {
   if (!f) {
     const mime = String(d.mime || '');
     if (!/^(image|video)\//.test(mime)) return;
-    f = { parts: new Array(n), got: 0, n, name: String(d.name || 'file').slice(0, 100), mime, shell: msgShell(id, m.name), t: Date.now() };
+    const mid = cleanMid(fid);
+    f = { parts: new Array(n), got: 0, n, name: String(d.name || 'file').slice(0, 100), mime, shell: msgShell(id, m.name, mid), mid, t: Date.now() };
     f.status = document.createElement('span'); f.status.className = 'time';
-    f.shell.div.appendChild(f.status);
+    f.shell.body.appendChild(f.status);
     incoming.set(fid, f);
   }
   if (!f.parts[i]) { f.parts[i] = bin; f.got++; }
@@ -369,6 +445,7 @@ function onChunk(id, m, d, bin) {
     incoming.delete(fid);
     f.status.remove();
     putMedia(f.shell, new Blob(f.parts, { type: f.mime }), f.name);
+    markSeen(f.mid);
   }
 }
 // 途中で止まった受信を片付ける
@@ -403,8 +480,18 @@ $('nameEdit').addEventListener('keydown', e => { if (e.key === 'Enter') { saveNa
 async function sendText() {
   const text = $('msgIn').value.trim();
   if (!text) return;
-  if (!(await send({ t: 'chat', text }, null, 1))) { toast('接続が切れています。少し待ってから送ってください'); return; }
-  addMsg(myId, myName, text);
+  if (editing) {
+    const entry = editing;
+    if (text !== entry.text) {
+      if (!(await send({ t: 'edit', mid: entry.mid, text }, null, 1))) { toast('接続が切れています。少し待ってから送ってください'); return; }
+      entry.text = text; entry.body.textContent = text; entry.edited = true; renderMeta(entry);
+    }
+    cancelEdit();
+    return;
+  }
+  const mid = rand(10);
+  if (!(await send({ t: 'chat', text, mid }, null, 1))) { toast('接続が切れています。少し待ってから送ってください'); return; }
+  addMsg(myId, myName, text, mid);
   $('msgIn').value = ''; autoGrow();
 }
 $('sendBtn').onclick = sendText;
@@ -457,8 +544,8 @@ async function sendFile(f) {
   const buf = new Uint8Array(await blob.arrayBuffer());
   const mime = blob.type || f.type;
   const fid = rand(10), n = Math.max(1, Math.ceil(buf.length / CHUNK));
-  const shell = msgShell(myId, myName);
-  const st = document.createElement('span'); st.className = 'time'; shell.div.appendChild(st);
+  const shell = msgShell(myId, myName, fid);
+  const st = document.createElement('span'); st.className = 'time'; shell.body.appendChild(st);
   for (let i = 0; i < n; i++) {
     await send({ t: 'fc', id: fid, i, c: n, name: f.name, mime }, buf.subarray(i * CHUNK, (i + 1) * CHUNK), 1);
     st.textContent = '送信中… ' + Math.floor((i + 1) / n * 100) + '%';
@@ -473,38 +560,145 @@ function colorOf(id) {
   let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return 'hsl(' + (h % 360) + ',70%,68%)';
 }
-function msgShell(id, name) {
+/* メッセージ1件ごとの情報 */
+const msgs = new Map(); // mid -> {div, body, from, own, isText, text, edited, reacts, readers, reactEl, metaEl}
+const REACTS = ['👍', '😂', '❤️', '😮', '😢', '🔥'];
+const cleanMid = s => String(s || '').replace(/[^a-z0-9]/g, '').slice(0, 20);
+
+function msgShell(id, name, mid) {
   const log = $('log');
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  const div = document.createElement('div'); div.className = 'msg';
+  const div = document.createElement('div'); div.className = 'msg' + (id === myId ? ' own' : '');
+  const head = document.createElement('div'); head.className = 'mhead';
   const who = document.createElement('span'); who.className = 'who';
   who.textContent = name; who.style.color = colorOf(id);
-  div.appendChild(who);
+  const body = document.createElement('span'); body.className = 'body';
   const t = document.createElement('span'); t.className = 'time';
   t.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  head.append(who, body, t);
+  const reactEl = document.createElement('div'); reactEl.className = 'reacts';
+  const metaEl = document.createElement('div'); metaEl.className = 'meta';
+  div.append(head, reactEl, metaEl);
   log.appendChild(div);
-  const done = () => { if (atBottom || id === myId) log.scrollTop = log.scrollHeight; };
-  return { div, t, done };
+  const entry = { div, body, t, from: id, own: id === myId, isText: false, text: '', edited: false, reacts: new Map(), readers: new Set(), reactEl, metaEl };
+  if (mid) { entry.mid = mid; msgs.set(mid, entry); }
+  div.addEventListener('click', e => {
+    if (!entry.mid || e.target.closest('.acts,.chip,.media,a,button')) return;
+    toggleActs(entry);
+  });
+  entry.done = () => { if (atBottom || id === myId) log.scrollTop = log.scrollHeight; };
+  return entry;
 }
-function addMsg(id, name, text) {
-  const s = msgShell(id, name);
-  const sp = document.createElement('span'); sp.textContent = text;
-  s.div.append(sp, s.t); s.done();
+function addMsg(id, name, text, mid) {
+  const s = msgShell(id, name, mid);
+  s.isText = true; s.text = text; s.body.textContent = text;
+  s.done();
+  return s;
 }
 function putMedia(s, blob, fname) {
   const url = URL.createObjectURL(blob);
   let el;
   if (blob.type.startsWith('image/')) {
     el = document.createElement('img'); el.alt = fname;
-    el.onload = () => { const l = $('log'); l.scrollTop = l.scrollHeight; };
-    el.onclick = () => window.open(url, '_blank');
+    el.onload = () => { const l = $('log'); if (s.own) l.scrollTop = l.scrollHeight; };
+    el.onclick = () => openViewer(url, 'image', fname);
   } else {
     el = document.createElement('video'); el.controls = true; el.playsInline = true; el.preload = 'metadata';
   }
   el.src = url; el.className = 'media';
-  const a = document.createElement('a'); a.className = 'dl'; a.href = url; a.download = fname; a.textContent = '保存';
-  s.div.append(s.t, el, a); s.done();
+  s.div.insertBefore(el, s.reactEl);
+  s.done();
 }
+
+/* ---------- 既読・編集・リアクション ---------- */
+let openActs = null;
+function toggleActs(entry) {
+  if (openActs) { const was = openActs.entry; openActs.el.remove(); openActs = null; if (was === entry) return; }
+  const bar = document.createElement('div'); bar.className = 'acts';
+  REACTS.forEach(e => {
+    const b = document.createElement('button'); b.textContent = e;
+    b.onclick = ev => { ev.stopPropagation(); toggleReact(entry, e); closeActs(); };
+    bar.appendChild(b);
+  });
+  if (entry.own && entry.isText) {
+    const ed = document.createElement('button'); ed.className = 'edit'; ed.textContent = '✏ 編集';
+    ed.onclick = ev => { ev.stopPropagation(); startEdit(entry); closeActs(); };
+    bar.appendChild(ed);
+  }
+  entry.div.appendChild(bar);
+  openActs = { entry, el: bar };
+}
+function closeActs() { if (openActs) { openActs.el.remove(); openActs = null; } }
+document.addEventListener('click', e => { if (openActs && !e.target.closest('.msg')) closeActs(); });
+
+function toggleReact(entry, e) {
+  const set = entry.reacts.get(e) || new Set();
+  const on = !set.has(myId);
+  applyReact(entry, myId, e, on);
+  send({ t: 'react', mid: entry.mid, e, on }, null, 1);
+}
+function applyReact(entry, who, e, on) {
+  if (!REACTS.includes(e)) return;
+  const set = entry.reacts.get(e) || new Set();
+  on ? set.add(who) : set.delete(who);
+  if (set.size) entry.reacts.set(e, set); else entry.reacts.delete(e);
+  renderReacts(entry);
+}
+function renderReacts(entry) {
+  entry.reactEl.innerHTML = '';
+  entry.reacts.forEach((set, e) => {
+    const c = document.createElement('button'); c.className = 'chip' + (set.has(myId) ? ' mine' : '');
+    c.textContent = e + ' ' + set.size;
+    c.title = [...set].map(id => id === myId ? myName : (members.get(id) || {}).name || '退出した人').join(', ');
+    c.onclick = ev => { ev.stopPropagation(); toggleReact(entry, e); };
+    entry.reactEl.appendChild(c);
+  });
+}
+function renderMeta(entry) {
+  const parts = [];
+  if (entry.edited) parts.push('編集済み');
+  if (entry.own && entry.readers.size) parts.push('既読 ' + entry.readers.size);
+  entry.metaEl.textContent = parts.join('　');
+}
+
+let editing = null;
+function startEdit(entry) {
+  editing = entry;
+  $('msgIn').value = entry.text; autoGrow(); $('msgIn').focus();
+  $('editBar').classList.remove('hidden');
+}
+function cancelEdit() { editing = null; $('editBar').classList.add('hidden'); $('msgIn').value = ''; autoGrow(); }
+$('editCancel').onclick = cancelEdit;
+
+// 他の人のメッセージを見たら「既読」を返す
+const readQueue = new Set();
+function markSeen(mid) { if (mid) { readQueue.add(mid); flushRead(); } }
+let readTimer = null;
+function flushRead() {
+  if (readTimer || !readQueue.size) return;
+  readTimer = setTimeout(() => {
+    readTimer = null;
+    if (document.visibilityState !== 'visible') return;
+    const ids = [...readQueue].slice(0, 60);
+    ids.forEach(i => readQueue.delete(i));
+    send({ t: 'read', ids }, null, 1);
+    if (readQueue.size) flushRead();
+  }, 800);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flushRead(); });
+
+/* ---------- 画像ビューア ---------- */
+function openViewer(url, kind, fname) {
+  const box = $('viewerBox'); box.innerHTML = '';
+  const img = document.createElement('img'); img.src = url; img.alt = fname;
+  box.appendChild(img);
+  $('viewerSave').href = url; $('viewerSave').download = fname;
+  $('viewer').classList.remove('hidden');
+}
+function closeViewer() { $('viewer').classList.add('hidden'); $('viewerBox').innerHTML = ''; }
+$('viewerClose').onclick = closeViewer;
+$('viewer').addEventListener('click', e => { if (e.target.id === 'viewer' || e.target.id === 'viewerBox') closeViewer(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') { closeViewer(); closeActs(); if (editing) cancelEdit(); } });
 function sys(text) {
   const d = document.createElement('div'); d.className = 'sys'; d.textContent = text;
   $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight;

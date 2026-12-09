@@ -85,6 +85,48 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 .confetti{position:fixed;inset:0;pointer-events:none;z-index:30}
 @keyframes shake{0%,100%{transform:translate(0,0)}10%,50%,90%{transform:translate(-8px,2px)}30%,70%{transform:translate(8px,-2px)}}
 body.shake #app{animation:shake .6s ease-in-out}
+.rain{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
+.rain span{position:absolute;top:-60px;animation:fall linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
+#tray{border-top:1px solid var(--line);background:var(--panel);padding:8px 10px;display:flex;flex-direction:column;gap:8px;max-height:40vh;overflow-y:auto}
+.tools{display:flex;flex-wrap:wrap;gap:6px}
+.tools button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:14px}
+#myKeys{display:flex;flex-wrap:wrap;gap:6px}
+.key{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:6px 12px;font-size:15px}
+.key:active,.tools button:active{transform:scale(.94)}
+#trayBtn.on{border-color:var(--accent)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:25;display:flex;align-items:center;justify-content:center;padding:16px}
+.mcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;width:100%;max-width:420px;max-height:90vh;overflow-y:auto}
+.mtitle{font-weight:700;font-size:16px;display:flex;align-items:center;margin-bottom:12px}
+.mtitle button{margin-left:auto;font-size:18px;color:var(--sub)}
+.mlabel{font-size:12px;color:var(--sub);margin:12px 0 6px}
+.mcard textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;resize:vertical;font-size:16px;line-height:1.5;outline:none}
+.mrow{display:flex;gap:8px;margin-top:10px;align-items:center}
+.mrow .btn.small{margin:0 0 0 auto;width:auto;padding:8px 18px}
+.mnote{font-size:11px;color:var(--sub);margin-top:10px}
+#swatches{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sw{display:flex;align-items:center;gap:6px;background:var(--panel2);border:2px solid transparent;border-radius:8px;padding:6px 8px;font-size:12px}
+.sw.sel{border-color:var(--accent)}
+.swc{width:18px;height:18px;border-radius:50%;flex-shrink:0;display:inline-block}
+.sw-navy{background:linear-gradient(135deg,#0d0f14 50%,#4f8cff 50%)}
+.sw-mint{background:linear-gradient(135deg,#0b1513 50%,#2ec4b6 50%)}
+.sw-sakura{background:linear-gradient(135deg,#170f14 50%,#ff7eb6 50%)}
+.sw-purple{background:linear-gradient(135deg,#100d18 50%,#a77bff 50%)}
+.sw-craft{background:linear-gradient(135deg,#121410 50%,#5dbb3f 50%)}
+.sw-light{background:linear-gradient(135deg,#f5f6fa 50%,#3b6ff5 50%);border:1px solid #ccc}
+.rlwrap{text-align:center;color:#fff}
+#rlWho{font-size:14px;margin-bottom:10px}
+.rlbox{position:relative;display:inline-block}
+.needle{position:absolute;top:-14px;left:50%;transform:translateX(-50%);font-size:26px;color:#fff;text-shadow:0 2px 4px #000;z-index:2}
+#rlCanvas{width:min(300px,80vw);height:min(300px,80vw);border-radius:50%;box-shadow:0 0 0 6px rgba(255,255,255,.15)}
+#rlResult{font-size:24px;font-weight:700;margin-top:14px;min-height:32px}
+/* テーマ */
+[data-theme=mint]{--bg:#0b1513;--panel:#122019;--panel2:#182a22;--line:#22392e;--accent:#2ec4b6;--ok:#3ddc97}
+[data-theme=sakura]{--bg:#170f14;--panel:#21161e;--panel2:#2b1d27;--line:#3a2733;--accent:#ff7eb6;--ok:#ffb3d1}
+[data-theme=purple]{--bg:#100d18;--panel:#18142a;--panel2:#221c38;--line:#2f2747;--accent:#a77bff;--ok:#7ee0c3}
+[data-theme=craft]{--bg:#121410;--panel:#1b1f18;--panel2:#252b20;--line:#343c2d;--accent:#5dbb3f;--ok:#8fd16a}
+[data-theme=light]{--bg:#f5f6fa;--panel:#ffffff;--panel2:#eef0f5;--line:#dde1ea;--text:#1b1f2a;--sub:#6b7385;--accent:#3b6ff5;--ok:#16a36a;--ng:#e5484d}
+[data-theme=light] .msg:hover{background:rgba(0,0,0,.03)}
 .meta:empty{display:none}
 .msg.own .meta{color:var(--ok)}
 .acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;padding:6px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;width:max-content;max-width:100%}
@@ -165,6 +207,7 @@ body.shake #app{animation:shake .6s ease-in-out}
       <input id="nameEdit" maxlength="24" autocomplete="off">
       <button class="hbtn" id="nameSave">変更</button>
     </div>
+    <button class="hbtn" id="setBtn" title="カスタマイズ">🎨</button>
     <button class="hbtn" id="soundBtn">🔔</button>
     <button class="hbtn" id="leaveBtn">退出</button>
   </header>
@@ -179,11 +222,22 @@ body.shake #app{animation:shake .6s ease-in-out}
   </aside>
   <main>
     <div id="log"></div>
+    <div id="tray" class="hidden">
+      <div class="tools">
+        <button id="rlBtn">🎡 ルーレット</button>
+        <button id="nudgeBtn">📳 つつく</button>
+        <button data-cmd="/dice">🎲</button>
+        <button data-cmd="/coin">🪙</button>
+        <button data-cmd="/omikuji">⛩</button>
+        <button data-cmd="/janken">✊</button>
+      </div>
+      <div id="myKeys"></div>
+    </div>
     <div id="typing"></div>
     <div id="editBar" class="hidden">✏ メッセージを編集中<button id="editCancel">キャンセル</button></div>
     <div id="inputBar">
       <button class="ibtn" id="attachBtn" title="画像・動画を送る">＋</button>
-      <button class="ibtn" id="nudgeBtn" title="みんなをつつく">📳</button>
+      <button class="ibtn" id="trayBtn" title="マイキーボード・ツール">😊</button>
       <input type="file" id="fileIn" accept="image/*,video/*" multiple class="hidden">
       <textarea id="msgIn" rows="1" placeholder="メッセージ（/help でコマンド）"></textarea>
       <button class="ibtn" id="sendBtn">送信</button>
@@ -191,6 +245,33 @@ body.shake #app{animation:shake .6s ease-in-out}
   </main>
 </div>
 <div id="toast"></div>
+<div id="settings" class="modal hidden">
+  <div class="mcard">
+    <div class="mtitle">🎨 カスタマイズ<button id="setClose">✕</button></div>
+    <div class="mlabel">テーマ（色）</div>
+    <div id="swatches"></div>
+    <div class="mlabel">マイキーボード（1行に1つ・最大40個）</div>
+    <textarea id="keysEdit" rows="7"></textarea>
+    <div class="mrow"><button id="keysReset" class="hbtn">初期に戻す</button><button id="keysSave" class="btn small">保存</button></div>
+    <div class="mnote">設定はこの端末だけに保存されます。</div>
+  </div>
+</div>
+<div id="rlSetup" class="modal hidden">
+  <div class="mcard">
+    <div class="mtitle">🎡 ルーレット</div>
+    <div class="mlabel">候補（1行に1つ、または「、」区切り・2〜20個）</div>
+    <textarea id="rlItems" rows="6" placeholder="カレー&#10;ラーメン&#10;寿司"></textarea>
+    <div class="mrow"><button id="rlCancel" class="hbtn">やめる</button><button id="rlGo" class="btn small">回す！</button></div>
+    <div class="mnote">全員の画面で同じルーレットが回ります。</div>
+  </div>
+</div>
+<div id="rlView" class="modal hidden">
+  <div class="rlwrap">
+    <div id="rlWho"></div>
+    <div class="rlbox"><div class="needle">▼</div><canvas id="rlCanvas" width="300" height="300"></canvas></div>
+    <div id="rlResult"></div>
+  </div>
+</div>
 <div id="viewer" class="hidden">
   <div class="vtop"><a id="viewerSave" href="#">保存</a><button id="viewerClose" aria-label="閉じる">✕</button></div>
   <div id="viewerBox"></div>
@@ -391,7 +472,15 @@ async function onMessage(payload) {
       markSeen(mid);
       clearTyping(id);
       pop();
-      if (isParty(txt)) confetti();
+      playEffect(txt);
+      break;
+    }
+    case 'roulette': {
+      const mid = cleanMid(d.mid);
+      const items = Array.isArray(d.items) ? d.items.slice(0, 20).map(x => String(x).slice(0, 30)).filter(Boolean) : [];
+      const pick = +d.pick;
+      if (!mid || msgs.has(mid) || items.length < 2 || !(pick >= 0 && pick < items.length)) break;
+      spinRoulette(items, pick, m.name, () => { addMsg(id, m.name, '🎡 ルーレット → ' + items[pick], mid); markSeen(mid); pop(); });
       break;
     }
     case 'typing':
@@ -502,7 +591,7 @@ async function sendText() {
   const mid = rand(10);
   if (!(await send({ t: 'chat', text: out, mid }, null, 1))) { toast('接続が切れています。少し待ってから送ってください'); return; }
   addMsg(myId, myName, out, mid);
-  if (isParty(out)) confetti();
+  playEffect(out);
   $('msgIn').value = ''; autoGrow();
 }
 $('sendBtn').onclick = sendText;
@@ -608,7 +697,7 @@ function addMsg(id, name, text, mid) {
   const s = msgShell(id, name, mid);
   s.isText = true; s.text = text; s.body.textContent = text;
   s.body.classList.toggle('big', isBigEmoji(text));
-  if (/^(🎲|🪙|⛩|✊|✌|🖐)/u.test(text) && text.includes('→')) s.div.classList.add('cmd');
+  if (/^(🎲|🪙|⛩|✊|✌|🖐|🎡)/u.test(text) && text.includes('→')) s.div.classList.add('cmd');
   s.done();
   return s;
 }
@@ -933,7 +1022,39 @@ function isBigEmoji(t) {
   const n = [...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(s)].length;
   return n <= 3;
 }
-const isParty = t => /🎉|🎊|おめでと|ハッピーバースデー|happy birthday/i.test(t);
+/* お祝い・リアクションのエフェクト */
+function effectOf(t) {
+  if (/誕生日|バースデー|birthday|🎂/i.test(t)) return 'birthday';
+  if (/🎉|🎊|おめでと|やった[ー！!]|祝|congrat/i.test(t)) return 'party';
+  if (/ナイス|ないす|nice|いいね|すごい|すげ[えー]|天才|神|👍|gg\b/i.test(t)) return 'nice';
+  if (/ありがと|感謝|すき|好き|大好き|❤|💕|love/i.test(t)) return 'love';
+  if (/草|ｗｗ|ww|笑笑|😂|🤣|lol/i.test(t)) return 'lol';
+  return null;
+}
+function playEffect(t) {
+  const e = effectOf(t);
+  if (e === 'party') confetti();
+  else if (e === 'birthday') { confetti(); emojiRain(['🎂', '🎈', '🎁', '🎉', '🥳']); }
+  else if (e === 'nice') emojiRain(['👍', '✨', '🔥', '💯']);
+  else if (e === 'love') emojiRain(['❤️', '💖', '💕', '🥰']);
+  else if (e === 'lol') emojiRain(['😂', '🤣', '草']);
+}
+let rainRunning = false;
+function emojiRain(list) {
+  if (rainRunning) return; rainRunning = true;
+  const box = document.createElement('div'); box.className = 'rain';
+  for (let i = 0; i < 26; i++) {
+    const sp = document.createElement('span');
+    sp.textContent = list[i % list.length];
+    sp.style.left = (Math.random() * 96) + '%';
+    sp.style.fontSize = (22 + Math.random() * 26) + 'px';
+    sp.style.animationDelay = (Math.random() * 1.2) + 's';
+    sp.style.animationDuration = (2 + Math.random() * 1.4) + 's';
+    box.appendChild(sp);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => { box.remove(); rainRunning = false; }, 4200);
+}
 
 const OMIKUJI = ['大吉 🌟 今日は何をやってもうまくいく！', '中吉 ✨ いい感じの一日になりそう', '小吉 🍀 小さないいことがあるかも', '吉 😊 ふつうに良い日', '末吉 🌱 後半から運が上がる', '凶 😱 今日は慎重に…', '大凶 💀 逆にレア！ネタにしよう'];
 function runCommand(text) {
@@ -949,7 +1070,7 @@ function runCommand(text) {
     case '/janken': case '/じゃんけん': return ['✊ じゃんけん → グー', '✌ じゃんけん → チョキ', '🖐 じゃんけん → パー'][r(3)];
     case '/party': return '🎉🎉🎉';
     case '/help': case '/へるぷ':
-      sys('使えるコマンド： /dice（サイコロ・/dice 100 で1〜100） /coin（コイン） /omikuji（おみくじ） /janken（じゃんけん） /party（紙吹雪）');
+      sys('使えるコマンド： /dice（サイコロ・/dice 100 で1〜100） /coin（コイン） /omikuji（おみくじ） /janken（じゃんけん） /party（紙吹雪）　😊ボタン→🎡でルーレット');
       return null;
     default:
       toast('そのコマンドはありません（/help で一覧）');
@@ -1019,6 +1140,131 @@ function confetti() {
     if (el < 3200) requestAnimationFrame(frame); else { c.remove(); confettiRunning = false; }
   })(start);
 }
+
+/* ---------- ツールトレイ・マイキーボード・テーマ・ルーレット ---------- */
+const DEFAULT_KEYS = ['👍', '😂', '🔥', '🎉', 'www', 'おk', 'ナイス！', 'おつかれ', 'まじ？', '了解'];
+let myKeys = DEFAULT_KEYS.slice();
+try { const k = JSON.parse(localStorage.getItem('lr_keys') || 'null'); if (Array.isArray(k) && k.length) myKeys = k.slice(0, 40).map(x => String(x).slice(0, 30)); } catch (e) {}
+function renderKeys() {
+  const box = $('myKeys'); box.innerHTML = '';
+  myKeys.forEach(k => {
+    const b = document.createElement('button'); b.className = 'key'; b.textContent = k;
+    b.onclick = () => {
+      const inp = $('msgIn');
+      const st = inp.selectionStart ?? inp.value.length, en = inp.selectionEnd ?? inp.value.length;
+      inp.value = inp.value.slice(0, st) + k + inp.value.slice(en);
+      const pos = st + k.length; inp.setSelectionRange(pos, pos);
+      autoGrow();
+    };
+    box.appendChild(b);
+  });
+}
+renderKeys();
+$('trayBtn').onclick = () => { $('tray').classList.toggle('hidden'); $('trayBtn').classList.toggle('on', !$('tray').classList.contains('hidden')); };
+document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = async () => {
+  const out = runCommand(b.dataset.cmd);
+  if (!out) return;
+  const mid = rand(10);
+  if (await send({ t: 'chat', text: out, mid }, null, 1)) addMsg(myId, myName, out, mid);
+});
+
+/* テーマ */
+const THEMES = { navy: 'ネイビー', mint: 'ミント', sakura: 'サクラ', purple: 'パープル', craft: 'マイクラ風', light: 'ライト' };
+let theme = 'navy';
+try { theme = localStorage.getItem('lr_theme') || 'navy'; } catch (e) {}
+function applyTheme(t) {
+  if (!THEMES[t]) t = 'navy';
+  theme = t; document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('lr_theme', t); } catch (e) {}
+  document.querySelectorAll('.sw').forEach(el => el.classList.toggle('sel', el.dataset.t === t));
+}
+(function buildSwatches() {
+  const box = $('swatches');
+  Object.entries(THEMES).forEach(([k, v]) => {
+    const b = document.createElement('button'); b.className = 'sw'; b.dataset.t = k;
+    b.innerHTML = '<i class="swc sw-' + k + '"></i>';
+    const l = document.createElement('span'); l.textContent = v; b.appendChild(l);
+    b.onclick = () => applyTheme(k);
+    box.appendChild(b);
+  });
+})();
+applyTheme(theme);
+
+/* 設定画面 */
+$('setBtn').onclick = () => {
+  $('keysEdit').value = myKeys.join('\n');
+  $('settings').classList.remove('hidden');
+};
+$('setClose').onclick = () => $('settings').classList.add('hidden');
+$('keysSave').onclick = () => {
+  const list = $('keysEdit').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 40).map(x => x.slice(0, 30));
+  myKeys = list.length ? list : DEFAULT_KEYS.slice();
+  try { localStorage.setItem('lr_keys', JSON.stringify(myKeys)); } catch (e) {}
+  renderKeys(); toast('マイキーボードを保存しました');
+};
+$('keysReset').onclick = () => { $('keysEdit').value = DEFAULT_KEYS.join('\n'); };
+
+/* ルーレット */
+$('rlBtn').onclick = () => { $('rlSetup').classList.remove('hidden'); setTimeout(() => $('rlItems').focus(), 50); };
+$('rlCancel').onclick = () => $('rlSetup').classList.add('hidden');
+$('rlGo').onclick = async () => {
+  const items = $('rlItems').value.split(/[\n,、]/).map(x => x.trim()).filter(Boolean).slice(0, 20).map(x => x.slice(0, 30));
+  if (items.length < 2) { toast('候補を2つ以上入れてください'); return; }
+  if (!client || !client.connected) { toast('接続が切れています'); return; }
+  const pick = crypto.getRandomValues(new Uint32Array(1))[0] % items.length;
+  const mid = rand(10);
+  $('rlSetup').classList.add('hidden');
+  await send({ t: 'roulette', items, pick, mid }, null, 1);
+  spinRoulette(items, pick, myName, () => addMsg(myId, myName, '🎡 ルーレット → ' + items[pick], mid));
+};
+const rlQueue = [];
+let rlBusy = false;
+function spinRoulette(items, pick, who, done) {
+  rlQueue.push({ items, pick, who, done });
+  if (!rlBusy) nextSpin();
+}
+function nextSpin() {
+  const job = rlQueue.shift();
+  if (!job) { rlBusy = false; return; }
+  rlBusy = true;
+  const { items, pick, who, done } = job;
+  const ov = $('rlView'); ov.classList.remove('hidden');
+  $('rlWho').textContent = who + ' がルーレットを回した！';
+  $('rlResult').textContent = '';
+  const cv = $('rlCanvas'), g = cv.getContext('2d');
+  const size = cv.width, R = size / 2 - 6, n = items.length, seg = Math.PI * 2 / n;
+  const cols = ['#4f8cff', '#3ddc97', '#ff5c6c', '#ffd34d', '#c77dff', '#ff9f43', '#2ec4b6', '#ff7eb6'];
+  function draw(rot) {
+    g.clearRect(0, 0, size, size);
+    g.save(); g.translate(size / 2, size / 2); g.rotate(rot);
+    for (let i = 0; i < n; i++) {
+      g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R, i * seg, (i + 1) * seg); g.closePath();
+      g.fillStyle = cols[i % cols.length]; g.fill();
+      g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 2; g.stroke();
+      g.save(); g.rotate(i * seg + seg / 2);
+      g.fillStyle = '#111'; g.font = 'bold ' + (n > 10 ? 12 : 15) + 'px system-ui,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle';
+      const label = items[i].length > 9 ? items[i].slice(0, 8) + '…' : items[i];
+      g.fillText(label, R - 10, 0); g.restore();
+    }
+    g.restore();
+    g.beginPath(); g.arc(size / 2, size / 2, 16, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
+  }
+  // 針は真上。pickの真ん中が真上に来る回転量
+  const target = -Math.PI / 2 - (pick * seg + seg / 2) + Math.PI * 2 * 6;
+  const start = performance.now(), dur = 3800;
+  (function frame(now) {
+    const p = Math.min(1, (now - start) / dur);
+    const ease = 1 - Math.pow(1 - p, 4);
+    draw(target * ease);
+    if (p < 1) requestAnimationFrame(frame);
+    else {
+      $('rlResult').textContent = '🎉 ' + items[pick] + ' 🎉';
+      done(); confetti();
+      setTimeout(() => { ov.classList.add('hidden'); nextSpin(); }, 2200);
+    }
+  })(start);
+}
+$('rlView').addEventListener('click', e => { if (e.target.id === 'rlView') $('rlView').classList.add('hidden'); });
 })();
 </script>
 </body>

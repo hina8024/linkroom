@@ -79,6 +79,12 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 .chip{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:1px 8px;font-size:13px}
 .chip.mine{border-color:var(--accent);background:rgba(79,140,255,.15)}
 .meta{font-size:10px;color:var(--sub)}
+.mhead .body.big{font-size:44px;line-height:1.15;display:block;margin:2px 0}
+.msg.cmd .body{display:inline-block;background:linear-gradient(90deg,rgba(79,140,255,.18),rgba(199,125,255,.18));border:1px solid rgba(79,140,255,.4);border-radius:8px;padding:2px 10px;font-weight:600}
+#typing{font-size:11px;color:var(--sub);padding:0 14px;min-height:16px;line-height:16px}
+.confetti{position:fixed;inset:0;pointer-events:none;z-index:30}
+@keyframes shake{0%,100%{transform:translate(0,0)}10%,50%,90%{transform:translate(-8px,2px)}30%,70%{transform:translate(8px,-2px)}}
+body.shake #app{animation:shake .6s ease-in-out}
 .meta:empty{display:none}
 .msg.own .meta{color:var(--ok)}
 .acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;padding:6px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;width:max-content;max-width:100%}
@@ -108,21 +114,6 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 #drop{position:fixed;inset:0;background:rgba(79,140,255,.15);border:3px dashed var(--accent);display:none;align-items:center;justify-content:center;font-size:20px;z-index:8;pointer-events:none}
 
 
-/* ---------- 既読・編集・リアクション ---------- */
-.msg{position:relative;border-radius:8px;padding:2px 6px;margin:0 -6px}
-.msg.sel{background:var(--panel2)}
-.msg .meta{font-size:10px;color:var(--sub);margin-left:6px;white-space:nowrap}
-.msg .read{color:var(--ok)}
-.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
-.chips:empty{display:none}
-.chip{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:1px 8px;font-size:13px}
-.chip.mine{border-color:var(--accent);background:rgba(79,140,255,.15)}
-.actbar{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin-top:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px 6px;width:max-content;max-width:100%}
-.actbar button{font-size:18px;padding:2px 5px;border-radius:6px}
-.actbar button:hover{background:var(--panel2)}
-.actbar .edit{font-size:12px;color:var(--accent);margin-left:4px}
-#editBar{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:12px;color:var(--accent);background:var(--panel);border-top:1px solid var(--line)}
-#editBar button{color:var(--sub);font-size:12px;text-decoration:underline}
 
 /* ---------- mobile ---------- */
 @media (max-width:720px){
@@ -174,6 +165,7 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
       <input id="nameEdit" maxlength="24" autocomplete="off">
       <button class="hbtn" id="nameSave">変更</button>
     </div>
+    <button class="hbtn" id="soundBtn">🔔</button>
     <button class="hbtn" id="leaveBtn">退出</button>
   </header>
   <aside>
@@ -187,12 +179,13 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
   </aside>
   <main>
     <div id="log"></div>
-    <div id="editBar" class="hidden">✏️ メッセージを編集中 <button id="editCancel">やめる</button></div>
+    <div id="typing"></div>
     <div id="editBar" class="hidden">✏ メッセージを編集中<button id="editCancel">キャンセル</button></div>
     <div id="inputBar">
       <button class="ibtn" id="attachBtn" title="画像・動画を送る">＋</button>
+      <button class="ibtn" id="nudgeBtn" title="みんなをつつく">📳</button>
       <input type="file" id="fileIn" accept="image/*,video/*" multiple class="hidden">
-      <textarea id="msgIn" rows="1" placeholder="メッセージ"></textarea>
+      <textarea id="msgIn" rows="1" placeholder="メッセージ（/help でコマンド）"></textarea>
       <button class="ibtn" id="sendBtn">送信</button>
     </div>
   </main>
@@ -303,6 +296,7 @@ $('enterBtn').onclick = async () => {
   catch (e) { $('entryStatus').textContent = 'リンクが壊れています。もう一度コピーしてもらってください。'; $('enterBtn').disabled = false; return; }
   topic = TOPIC_PREFIX + roomId;
   byePayload = toBuf(await seal({ t: 'bye', f: myId, n: myName }));
+  try { sfx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
   showApp();
   connectBroker(0);
 };
@@ -392,10 +386,20 @@ async function onMessage(payload) {
       if (isNew) renderMembers();
       const mid = cleanMid(d.mid) || rand(10);
       if (msgs.has(mid)) break;
-      addMsg(id, m.name, String(d.text || '').slice(0, 4000), mid);
+      const txt = String(d.text || '').slice(0, 4000);
+      addMsg(id, m.name, txt, mid);
       markSeen(mid);
+      clearTyping(id);
+      pop();
+      if (isParty(txt)) confetti();
       break;
     }
+    case 'typing':
+      showTyping(id, m.name); break;
+    case 'nudge':
+      sys('📳 ' + m.name + ' につつかれた！');
+      shake(); pop(true);
+      break;
     case 'edit': {
       const e = msgs.get(cleanMid(d.mid));
       if (e && e.from === id && e.isText) {
@@ -446,6 +450,7 @@ function onChunk(id, m, d, bin) {
     f.status.remove();
     putMedia(f.shell, new Blob(f.parts, { type: f.mime }), f.name);
     markSeen(f.mid);
+    pop();
   }
 }
 // 途中で止まった受信を片付ける
@@ -489,9 +494,15 @@ async function sendText() {
     cancelEdit();
     return;
   }
+  let out = text;
+  if (text.startsWith('/')) {
+    out = runCommand(text);
+    if (out === null) { $('msgIn').value = ''; autoGrow(); return; }
+  }
   const mid = rand(10);
-  if (!(await send({ t: 'chat', text, mid }, null, 1))) { toast('接続が切れています。少し待ってから送ってください'); return; }
-  addMsg(myId, myName, text, mid);
+  if (!(await send({ t: 'chat', text: out, mid }, null, 1))) { toast('接続が切れています。少し待ってから送ってください'); return; }
+  addMsg(myId, myName, out, mid);
+  if (isParty(out)) confetti();
   $('msgIn').value = ''; autoGrow();
 }
 $('sendBtn').onclick = sendText;
@@ -499,7 +510,11 @@ $('msgIn').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendText(); }
 });
 function autoGrow() { const t = $('msgIn'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
-$('msgIn').addEventListener('input', autoGrow);
+$('msgIn').addEventListener('input', () => {
+  autoGrow();
+  const now = Date.now();
+  if ($('msgIn').value.trim() && !editing && now - lastTypingSent > 2500) { lastTypingSent = now; send({ t: 'typing' }); }
+});
 
 /* ---------- 画像・動画 ---------- */
 $('attachBtn').onclick = () => $('fileIn').click();
@@ -592,6 +607,8 @@ function msgShell(id, name, mid) {
 function addMsg(id, name, text, mid) {
   const s = msgShell(id, name, mid);
   s.isText = true; s.text = text; s.body.textContent = text;
+  s.body.classList.toggle('big', isBigEmoji(text));
+  if (/^(🎲|🪙|⛩|✊|✌|🖐)/u.test(text) && text.includes('→')) s.div.classList.add('cmd');
   s.done();
   return s;
 }
@@ -879,6 +896,129 @@ function meterLoop() {
 }
 // VCに入っていなくても相手のマークは動かす
 setInterval(() => { if (!inVC && entered) { members.forEach(m => { if (m.el) m.el.style.setProperty('--lvl', m.muted ? 0 : m.lvl.toFixed(2)); m.lvl *= 0.6; }); } }, 100);
+
+/* =========================================================
+   おまけ機能：コマンド・紙吹雪・つつく・入力中・デカ絵文字・通知音
+   ========================================================= */
+let sfx = null, lastTypingSent = 0, soundOn = true, lastNudge = 0;
+try { soundOn = localStorage.getItem('lr_sound') !== 'off'; } catch (e) {}
+function updateSoundBtn() { $('soundBtn').textContent = soundOn ? '🔔' : '🔕'; $('soundBtn').title = soundOn ? '通知音：オン' : '通知音：オフ'; }
+updateSoundBtn();
+$('soundBtn').onclick = () => {
+  soundOn = !soundOn; updateSoundBtn();
+  try { localStorage.setItem('lr_sound', soundOn ? 'on' : 'off'); } catch (e) {}
+  toast(soundOn ? '通知音オン' : '通知音オフ');
+  if (soundOn) pop();
+};
+
+function pop(strong) {
+  if (!soundOn || !sfx) return;
+  try {
+    if (sfx.state === 'suspended') sfx.resume();
+    const t = sfx.currentTime, o = sfx.createOscillator(), g = sfx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(strong ? 300 : 880, t);
+    o.frequency.exponentialRampToValueAtTime(strong ? 120 : 1320, t + 0.08);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(strong ? 0.35 : 0.18, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (strong ? 0.35 : 0.15));
+    o.connect(g); g.connect(sfx.destination); o.start(t); o.stop(t + 0.4);
+  } catch (e) {}
+}
+
+function isBigEmoji(t) {
+  const s = t.replace(/\s/g, '');
+  if (!s || s.length > 24) return false;
+  if (!/^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️)+$/u.test(s)) return false;
+  const n = [...new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(s)].length;
+  return n <= 3;
+}
+const isParty = t => /🎉|🎊|おめでと|ハッピーバースデー|happy birthday/i.test(t);
+
+const OMIKUJI = ['大吉 🌟 今日は何をやってもうまくいく！', '中吉 ✨ いい感じの一日になりそう', '小吉 🍀 小さないいことがあるかも', '吉 😊 ふつうに良い日', '末吉 🌱 後半から運が上がる', '凶 😱 今日は慎重に…', '大凶 💀 逆にレア！ネタにしよう'];
+function runCommand(text) {
+  const [cmd, arg] = text.trim().split(/\s+/);
+  const r = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+  switch (cmd.toLowerCase()) {
+    case '/dice': case '/サイコロ': {
+      const max = Math.min(Math.max(parseInt(arg) || 6, 2), 1000);
+      return '🎲 サイコロ(1〜' + max + ') → ' + (r(max) + 1);
+    }
+    case '/coin': case '/コイン': return '🪙 コイン → ' + (r(2) ? '表' : '裏');
+    case '/omikuji': case '/おみくじ': return '⛩ おみくじ → ' + OMIKUJI[r(OMIKUJI.length)];
+    case '/janken': case '/じゃんけん': return ['✊ じゃんけん → グー', '✌ じゃんけん → チョキ', '🖐 じゃんけん → パー'][r(3)];
+    case '/party': return '🎉🎉🎉';
+    case '/help': case '/へるぷ':
+      sys('使えるコマンド： /dice（サイコロ・/dice 100 で1〜100） /coin（コイン） /omikuji（おみくじ） /janken（じゃんけん） /party（紙吹雪）');
+      return null;
+    default:
+      toast('そのコマンドはありません（/help で一覧）');
+      return null;
+  }
+}
+
+/* 入力中… */
+const typingMap = new Map(); // id -> {name, timer}
+function showTyping(id, name) {
+  const cur = typingMap.get(id);
+  if (cur) clearTimeout(cur.timer);
+  typingMap.set(id, { name, timer: setTimeout(() => clearTyping(id), 3500) });
+  renderTyping();
+}
+function clearTyping(id) {
+  const cur = typingMap.get(id);
+  if (cur) { clearTimeout(cur.timer); typingMap.delete(id); renderTyping(); }
+}
+function renderTyping() {
+  const names = [...typingMap.values()].map(v => v.name);
+  const el = $('typing');
+  el.textContent = names.length ? '✍ ' + names.join('、') + ' が入力中…' : '';
+}
+
+/* つつく */
+$('nudgeBtn').onclick = () => {
+  const now = Date.now();
+  if (now - lastNudge < 8000) { toast('つつくのは少し待ってから'); return; }
+  if (!members.size) { toast('つつく相手がいません'); return; }
+  lastNudge = now;
+  send({ t: 'nudge' }, null, 1);
+  sys('📳 みんなをつついた！');
+};
+function shake() {
+  document.body.classList.remove('shake'); void document.body.offsetWidth;
+  document.body.classList.add('shake');
+  setTimeout(() => document.body.classList.remove('shake'), 700);
+  try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch (e) {}
+}
+
+/* 紙吹雪 */
+let confettiRunning = false;
+function confetti() {
+  if (confettiRunning) return; confettiRunning = true;
+  const c = document.createElement('canvas'); c.className = 'confetti';
+  const W = c.width = innerWidth, H = c.height = innerHeight;
+  document.body.appendChild(c);
+  const g = c.getContext('2d');
+  const colors = ['#4f8cff', '#3ddc97', '#ff5c6c', '#ffd34d', '#c77dff', '#ffffff'];
+  const ps = Array.from({ length: 140 }, () => ({
+    x: Math.random() * W, y: -20 - Math.random() * H * 0.5,
+    vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 3,
+    r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+    w: 6 + Math.random() * 6, h: 8 + Math.random() * 8, col: colors[Math.floor(Math.random() * colors.length)],
+  }));
+  const start = performance.now();
+  (function frame(now) {
+    const el = now - start;
+    g.clearRect(0, 0, W, H);
+    ps.forEach(p => {
+      p.x += p.vx; p.y += p.vy; p.vy += 0.04; p.r += p.vr;
+      g.save(); g.translate(p.x, p.y); g.rotate(p.r);
+      g.globalAlpha = el > 2600 ? Math.max(0, 1 - (el - 2600) / 600) : 1;
+      g.fillStyle = p.col; g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); g.restore();
+    });
+    if (el < 3200) requestAnimationFrame(frame); else { c.remove(); confettiRunning = false; }
+  })(start);
+}
 })();
 </script>
 </body>

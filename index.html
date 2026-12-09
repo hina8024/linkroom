@@ -159,7 +159,7 @@ let peer = null;          // 自分の本体
 let lobbyPeer = null;     // 新しく来た人に名簿を渡す受付役
 const members = new Map(); // peerId -> {conn,name,inVC,muted,lobby,call,audio,an,el}
 let localStream = null, inVC = false, muted = false, audioCtx = null, myAnalyser = null;
-let joinTimer = null;
+let joinTimer = null, warnedJoin = false;
 
 // 同じタブで別の招待リンクを開いたときは読み込み直す
 addEventListener('hashchange', () => location.reload());
@@ -216,7 +216,15 @@ function joinLobby() {
   if (lobbyPeer) return;
   const lc = peer.connect(lobbyId(), { reliable: true });
   clearTimeout(joinTimer);
-  joinTimer = setTimeout(() => { try { lc.close(); } catch (e) {} claimLobby(); }, 8000);
+  joinTimer = setTimeout(() => {
+    try { lc.close(); } catch (e) {}
+    if (members.size === 0 && !warnedJoin) {
+      warnedJoin = true;
+      sys('⚠ ルームに人がいるのに、つながれませんでした。ネットの設定で直接通信が止められている可能性があります（下の「接続のヒント」参照）');
+      showHint();
+    }
+    claimLobby();
+  }, 8000);
   lc.on('data', d => {
     if (d && d.t === 'list') {
       clearTimeout(joinTimer);
@@ -248,7 +256,20 @@ function claimLobby() {
 
 function connectTo(id) {
   if (!id || id === peer.id || members.has(id)) return;
-  setupConn(peer.connect(id, { reliable: true }));
+  const c = peer.connect(id, { reliable: true });
+  setupConn(c);
+  setTimeout(() => {
+    if (!c.open) {
+      sys('⚠ メンバーの1人とつながれませんでした（回線やルーターの制限の可能性）');
+      showHint();
+    }
+  }, 12000);
+}
+
+let hintShown = false;
+function showHint() {
+  if (hintShown) return; hintShown = true;
+  sys('接続のヒント：①全員が同じWi-Fi名（例：〇〇-5G と 〇〇-2G は別扱いになることがあります）につないでいるか ②ゲスト用Wi-Fiでないか ③ルーターの「プライバシーセパレーター／APアイソレーション」がオフか ④スマホの携帯回線ではないか');
 }
 
 function setupConn(c) {

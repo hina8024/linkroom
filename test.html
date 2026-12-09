@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>LinkRoom</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+:root{
+  --bg:#0d0f14;--panel:#151923;--panel2:#1c2130;--line:#262c3d;
+  --text:#e6e9f2;--sub:#8a93a8;--accent:#4f8cff;--ok:#3ddc97;--ng:#ff5c6c;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:15px;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
+input,textarea{font:inherit;color:var(--text)}
+.hidden{display:none!important}
+
+/* ---------- entry ---------- */
+#entry{height:100%;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:28px;width:100%;max-width:380px}
+.card h1{font-size:22px;letter-spacing:.5px;margin-bottom:4px}
+.card p{color:var(--sub);font-size:13px;margin-bottom:20px;line-height:1.6}
+.hint{font-size:11px;color:var(--sub);margin-top:6px;line-height:1.5}
+.card label{display:block;font-size:12px;color:var(--sub);margin-bottom:6px}
+.field{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:11px 12px;outline:none}
+.field:focus{border-color:var(--accent)}
+.btn{display:block;width:100%;margin-top:14px;background:var(--accent);color:#fff;border-radius:8px;padding:12px;font-weight:600}
+.btn:disabled{opacity:.5}
+.btn.ghost{background:var(--panel2)}
+#entryStatus{margin-top:12px;font-size:12px;color:var(--sub);min-height:1em}
+
+/* ---------- app ---------- */
+#app{height:100%;display:grid;grid-template-rows:auto 1fr;grid-template-columns:240px 1fr}
+header{grid-column:1/3;display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.logo{font-weight:700;letter-spacing:.5px}
+.room{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--sub);background:var(--bg);padding:4px 8px;border-radius:6px}
+.hbtn{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px}
+.hbtn:hover{border-color:var(--accent)}
+.spacer{flex:1}
+.net{font-size:12px;color:var(--sub)}
+.net.ok{color:var(--ok)}
+.net.ng{color:var(--ng)}
+.vctip{font-size:10px;color:var(--sub);padding:0 12px 8px;text-align:center}
+#nameBox{display:flex;align-items:center;gap:6px}
+#nameBox input{width:150px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;outline:none}
+#nameBox input:focus{border-color:var(--accent)}
+
+aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.sec{padding:12px 14px 6px;font-size:11px;color:var(--sub);letter-spacing:1px}
+#members{flex:1;overflow-y:auto;padding:0 8px}
+.mem{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px}
+.mem:hover{background:var(--panel2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex-shrink:0}
+.mname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.me-tag{font-size:10px;color:var(--sub);margin-left:4px}
+/* voice meter */
+.meter{display:flex;align-items:flex-end;gap:2px;height:16px;width:22px;--lvl:0}
+.meter i{display:block;width:3px;border-radius:2px;background:var(--ok);height:3px;transition:height .06s linear}
+.meter i:nth-child(1){height:calc(3px + var(--lvl)*7px)}
+.meter i:nth-child(2){height:calc(3px + var(--lvl)*13px)}
+.meter i:nth-child(3){height:calc(3px + var(--lvl)*10px)}
+.meter i:nth-child(4){height:calc(3px + var(--lvl)*5px)}
+.meter.muted i{background:var(--ng);height:3px!important}
+.vcbar{padding:12px;border-top:1px solid var(--line);display:flex;gap:8px}
+.vcbar button{flex:1;padding:10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font-size:13px}
+#vcBtn.on{background:var(--ng);border-color:var(--ng);color:#fff}
+#vcBtn.off{background:var(--ok);border-color:var(--ok);color:#06231a;font-weight:600}
+#muteBtn.on{border-color:var(--ng);color:var(--ng)}
+
+main{display:flex;flex-direction:column;min-height:0;min-width:0}
+#log{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.msg{line-height:1.55;word-break:break-word}
+.msg .who{font-weight:700;margin-right:8px}
+.msg .time{font-size:10px;color:var(--sub);margin-left:6px}
+.msg .media{display:block;margin-top:6px;max-width:min(360px,100%);max-height:320px;border-radius:8px;border:1px solid var(--line);background:#000}
+.msg .dl{display:inline-block;margin-top:4px;font-size:12px;color:var(--accent)}
+.sys{color:var(--sub);font-size:12px;text-align:center;padding:2px 0}
+#inputBar{display:flex;gap:8px;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel);align-items:flex-end}
+#msgIn{flex:1;resize:none;max-height:120px;min-height:42px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;outline:none;line-height:1.4}
+#msgIn:focus{border-color:var(--accent)}
+.ibtn{width:42px;height:42px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);font-size:18px;flex-shrink:0}
+#sendBtn{background:var(--accent);border-color:var(--accent);color:#fff;font-size:15px;width:56px}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+#toast.show{opacity:1}
+#drop{position:fixed;inset:0;background:rgba(79,140,255,.15);border:3px dashed var(--accent);display:none;align-items:center;justify-content:center;font-size:20px;z-index:8;pointer-events:none}
+
+/* ---------- mobile ---------- */
+@media (max-width:720px){
+  #app{grid-template-columns:1fr;grid-template-rows:auto auto 1fr}
+  header{grid-column:1}
+  #nameBox input{width:120px}
+  aside{border-right:none;border-bottom:1px solid var(--line);flex-direction:row;align-items:center}
+  aside .sec{display:none}
+  #members{display:flex;overflow-x:auto;padding:6px;gap:4px;flex:1}
+  .mem{flex-shrink:0;background:var(--panel2);padding:5px 9px}
+  .mname{max-width:110px;font-size:13px}
+  .vcbar{border-top:none;padding:6px 8px;flex-shrink:0}
+  .vcbar button{padding:8px 10px;flex:none}
+}
+</style>
+</head>
+<body>
+
+<!-- 入室画面 -->
+<div id="entry">
+  <div class="card">
+    <h1>LinkRoom</h1>
+    <p id="entryDesc">リンクを渡すだけで話せるルーム。<br>会話は暗号化され、どこにも保存されません。</p>
+    <label for="nameIn">あなたの名前</label>
+    <input id="nameIn" class="field" maxlength="24" placeholder="例：Steve67" autocomplete="off">
+    <div class="hint">チャットやVCでみんなに表示される名前です（あとで変更できます）。ルームは自動で作られます。</div>
+    <button id="enterBtn" class="btn">ルームを作る</button>
+    <div id="entryStatus"></div>
+  </div>
+</div>
+
+<!-- メイン画面 -->
+<div id="app" class="hidden">
+  <header>
+    <span class="logo">LinkRoom</span>
+    <span class="room" id="roomLabel"></span>
+    <span class="net" id="net">● 接続中…</span>
+    <button class="hbtn" id="copyBtn">招待リンクをコピー</button>
+    <span class="spacer"></span>
+    <div id="nameBox">
+      <input id="nameEdit" maxlength="24" autocomplete="off">
+      <button class="hbtn" id="nameSave">変更</button>
+    </div>
+    <button class="hbtn" id="leaveBtn">退出</button>
+  </header>
+  <aside>
+    <div class="sec">MEMBERS</div>
+    <div id="members"></div>
+    <div class="vcbar">
+      <button id="vcBtn" class="off">🎙 VC参加</button>
+      <button id="muteBtn" class="hidden">ミュート</button>
+    </div>
+    <div class="vctip" id="vcTip">VCはイヤホン推奨（スピーカーだと声が反響します）</div>
+  </aside>
+  <main>
+    <div id="log"></div>
+    <div id="inputBar">
+      <button class="ibtn" id="attachBtn" title="画像・動画を送る">＋</button>
+      <input type="file" id="fileIn" accept="image/*,video/*" multiple class="hidden">
+      <textarea id="msgIn" rows="1" placeholder="メッセージ"></textarea>
+      <button class="ibtn" id="sendBtn">送信</button>
+    </div>
+  </main>
+</div>
+<div id="toast"></div>
+<div id="drop">ドロップして送信</div>
+
+<script>
+(() => {
+'use strict';
+/* =========================================================
+   LinkRoom v2 — 中継サーバー（公開MQTT）経由・エンドツーエンド暗号化
+   招待リンク: https://…/linkroom/#<ルームID>.<暗号キー>
+   #から後ろはサーバーに送られないので、キーを知っているのはリンクを持つ人だけ
+   ========================================================= */
+const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+];
+const TOPIC_PREFIX = 'linkroom-v2/';
+const CHUNK = 48 * 1024;            // 画像・動画を分割するサイズ
+const MAX_VIDEO = 8 * 1024 * 1024;  // 動画は8MBまで
+const MAX_IMAGE = 8 * 1024 * 1024;
+const SR = 16000;                   // 音声のサンプリング周波数
+const FRAME = 3200;                 // 200msごとに送る
+const $ = id => document.getElementById(id);
+
+const myId = rand(10);
+let myName = '';
+let roomId = '', key = null, topic = '';
+let client = null, byePayload = null;
+const members = new Map(); // id -> {name,inVC,muted,last,lvl,next,el}
+let inVC = false, muted = false, ctx = null, stream = null, proc = null, silentAudio = null;
+let myLevel = 0, hang = 0, seq = 0;
+let entered = false;
+
+/* ---------- 小さな道具 ---------- */
+function rand(n) {
+  const a = 'abcdefghijkmnpqrstuvwxyz23456789';
+  const b = crypto.getRandomValues(new Uint8Array(n));
+  return [...b].map(x => a[x % a.length]).join('');
+}
+const b64u = {
+  enc: u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  dec: s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clean = s => (String(s || '').trim() || 'Guest').slice(0, 24);
+const randName = () => 'Guest' + Math.floor(1000 + Math.random() * 9000);
+
+/* ---------- 暗号化 ---------- */
+async function seal(obj, bin) {
+  const j = new TextEncoder().encode(JSON.stringify(obj));
+  const b = bin ? new Uint8Array(bin.buffer ? bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength) : bin) : new Uint8Array(0);
+  const plain = new Uint8Array(4 + j.length + b.length);
+  new DataView(plain.buffer).setUint32(0, j.length);
+  plain.set(j, 4); plain.set(b, 4 + j.length);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain));
+  const out = new Uint8Array(12 + ct.length);
+  out.set(iv); out.set(ct, 12);
+  return out;
+}
+async function unseal(payload) {
+  const u = new Uint8Array(payload);
+  const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, key, u.slice(12)));
+  const jl = new DataView(pt.buffer).getUint32(0);
+  return { obj: JSON.parse(new TextDecoder().decode(pt.slice(4, 4 + jl))), bin: pt.slice(4 + jl) };
+}
+async function send(obj, bin, qos = 0) {
+  if (!client || !client.connected) return false;
+  obj.f = myId; obj.n = myName;
+  const p = await seal(obj, bin);
+  client.publish(topic, toBuf(p), { qos });
+  return true;
+}
+// mqtt.js が受け取れる形にする
+function toBuf(u8) { return (window.Buffer && Buffer.from) ? Buffer.from(u8) : u8; }
+
+/* ---------- 入室画面 ---------- */
+addEventListener('hashchange', () => location.reload());
+const hash = (location.hash || '').replace('#', '').trim();
+const m0 = hash.match(/^([a-z0-9]{6,20})\.([A-Za-z0-9_-]{20,})$/);
+if (m0) {
+  $('enterBtn').textContent = '入室する';
+  $('entryDesc').textContent = 'ルームに招待されています。名前を入れて入室してください。';
+} else if (hash) {
+  $('entryDesc').textContent = 'このリンクは古い形式なので使えません。新しくルームを作って、招待リンクを送り直してください。';
+}
+$('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('enterBtn').click(); });
+$('enterBtn').onclick = async () => {
+  if (!window.mqtt || !crypto.subtle) { $('entryStatus').textContent = 'このブラウザでは使えません（https のページで開いてください）'; return; }
+  myName = clean($('nameIn').value || randName());
+  $('enterBtn').disabled = true;
+  $('entryStatus').textContent = '接続中…';
+  let raw;
+  if (m0) { roomId = m0[1]; raw = b64u.dec(m0[2]); }
+  else {
+    roomId = rand(10); raw = crypto.getRandomValues(new Uint8Array(16));
+    try { history.replaceState(null, '', '#' + roomId + '.' + b64u.enc(raw)); } catch (e) {}
+  }
+  try { key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']); }
+  catch (e) { $('entryStatus').textContent = 'リンクが壊れています。もう一度コピーしてもらってください。'; $('enterBtn').disabled = false; return; }
+  topic = TOPIC_PREFIX + roomId;
+  byePayload = toBuf(await seal({ t: 'bye', f: myId, n: myName }));
+  showApp();
+  connectBroker(0);
+};
+
+function showApp() {
+  $('entry').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('roomLabel').textContent = '#' + roomId.slice(0, 6);
+  $('nameEdit').value = myName;
+  entered = true;
+  renderMembers();
+  sys('ルームに入りました。招待リンクをコピーして友達に送ってください。');
+}
+
+/* ---------- 中継サーバー接続 ---------- */
+function setNet(state) {
+  const el = $('net');
+  el.className = 'net' + (state === 'ok' ? ' ok' : state === 'ng' ? ' ng' : '');
+  el.textContent = state === 'ok' ? '● 接続OK' : state === 'ng' ? '● 接続できません' : '● 再接続中…';
+}
+function connectBroker(i) {
+  setNet('wait');
+  let first = true, settled = false;
+  const c = mqtt.connect(BROKERS[i], {
+    clientId: 'lr_' + myId + '_' + rand(4),
+    clean: true, connectTimeout: 7000, reconnectPeriod: 2000, keepalive: 20,
+    will: { topic, payload: byePayload, qos: 0, retain: false },
+  });
+  const fail = () => {
+    if (settled) return; settled = true;
+    try { c.end(true); } catch (e) {}
+    if (i + 1 < BROKERS.length) connectBroker(i + 1);
+    else { setNet('ng'); sys('⚠ 中継サーバーにつながりませんでした。ネット接続を確認して、ページを再読み込みしてください。'); }
+  };
+  const timer = setTimeout(fail, 8000);
+  c.on('connect', () => {
+    clearTimeout(timer); settled = true;
+    client = c;
+    c.subscribe(topic, { qos: 1 });
+    setNet('ok');
+    send({ t: 'hello', vc: inVC, muted, re: !first }, null, 1);
+    first = false;
+  });
+  c.on('message', (tp, payload) => { if (tp === topic) onMessage(payload); });
+  c.on('offline', () => { if (settled) setNet('wait'); });
+  c.on('reconnect', () => { if (settled) setNet('wait'); });
+  c.on('error', () => { if (!settled) fail(); });
+}
+
+/* ---------- 受信 ---------- */
+const incoming = new Map(); // fileId -> {parts,got,n,name,mime,shell}
+
+async function onMessage(payload) {
+  let msg;
+  try { msg = await unseal(payload); } catch (e) { return; } // キーが違う・壊れたデータは無視
+  const { obj: d, bin } = msg;
+  if (!d || typeof d !== 'object' || d.f === myId || typeof d.f !== 'string') return;
+  const id = d.f.slice(0, 32);
+  let m = members.get(id);
+  const isNew = !m;
+  if (d.t === 'bye') {
+    if (m) { members.delete(id); sys(m.name + ' が退出しました'); renderMembers(); }
+    return;
+  }
+  if (isNew) {
+    m = { name: clean(d.n), inVC: false, muted: false, last: 0, lvl: 0, next: 0, el: null };
+    members.set(id, m);
+  }
+  m.last = Date.now();
+  switch (d.t) {
+    case 'hello':
+      m.inVC = !!d.vc; m.muted = !!d.muted; m.name = clean(d.n);
+      if (isNew && !d.re) sys(m.name + ' が入室しました');
+      // 新しく来た人に自分の存在を知らせる（ぶつからないよう少しずらす）
+      setTimeout(() => send({ t: 'state', vc: inVC, muted }), 200 + Math.random() * 800);
+      renderMembers(); break;
+    case 'state':
+      m.inVC = !!d.vc; m.muted = !!d.muted; m.name = clean(d.n);
+      if (isNew) renderMembers(); else renderMembers();
+      break;
+    case 'name': {
+      const before = m.name; m.name = clean(d.n);
+      if (!isNew && before !== m.name) sys(before + ' → ' + m.name + ' に名前を変更しました');
+      renderMembers(); break;
+    }
+    case 'chat':
+      if (isNew) renderMembers();
+      addMsg(id, m.name, String(d.text || '').slice(0, 4000)); break;
+    case 'fc': onChunk(id, m, d, bin); break;
+    case 'vc':
+      m.inVC = !!d.v; m.muted = !!d.muted;
+      sys(m.name + (m.inVC ? ' がVCに参加しました' : ' がVCから抜けました'));
+      renderMembers(); break;
+    case 'mute': m.muted = !!d.v; renderMembers(); break;
+    case 'au': onAudio(m, bin); break;
+    default: if (isNew) renderMembers();
+  }
+}
+
+function onChunk(id, m, d, bin) {
+  const fid = String(d.id || '').slice(0, 20);
+  const n = Math.min(+d.c || 0, 400), i = +d.i;
+  if (!fid || !n || !(i >= 0 && i < n)) return;
+  let f = incoming.get(fid);
+  if (!f) {
+    const mime = String(d.mime || '');
+    if (!/^(image|video)\//.test(mime)) return;
+    f = { parts: new Array(n), got: 0, n, name: String(d.name || 'file').slice(0, 100), mime, shell: msgShell(id, m.name), t: Date.now() };
+    f.status = document.createElement('span'); f.status.className = 'time';
+    f.shell.div.appendChild(f.status);
+    incoming.set(fid, f);
+  }
+  if (!f.parts[i]) { f.parts[i] = bin; f.got++; }
+  f.status.textContent = '受信中… ' + Math.floor(f.got / f.n * 100) + '%';
+  if (f.got === f.n) {
+    incoming.delete(fid);
+    f.status.remove();
+    putMedia(f.shell, new Blob(f.parts, { type: f.mime }), f.name);
+  }
+}
+// 途中で止まった受信を片付ける
+setInterval(() => {
+  const now = Date.now();
+  incoming.forEach((f, k) => { if (now - f.t > 180000) { f.status.textContent = '受信に失敗しました'; incoming.delete(k); } });
+}, 30000);
+
+/* ---------- 生存確認 ---------- */
+setInterval(() => {
+  if (!client || !client.connected) return;
+  send({ t: 'state', vc: inVC, muted });
+  const now = Date.now();
+  members.forEach((m, id) => {
+    if (now - m.last > 16000) { members.delete(id); sys(m.name + ' が退出しました'); renderMembers(); }
+  });
+}, 5000);
+
+/* ---------- 名前変更 ---------- */
+function saveName() {
+  const n = clean($('nameEdit').value);
+  if (n === myName) return;
+  sys(myName + ' → ' + n + ' に名前を変更しました');
+  myName = n; $('nameEdit').value = n;
+  send({ t: 'name' }, null, 1);
+  renderMembers();
+}
+$('nameSave').onclick = saveName;
+$('nameEdit').addEventListener('keydown', e => { if (e.key === 'Enter') { saveName(); e.target.blur(); } });
+
+/* ---------- チャット ---------- */
+async function sendText() {
+  const text = $('msgIn').value.trim();
+  if (!text) return;
+  if (!(await send({ t: 'chat', text }, null, 1))) { toast('接続が切れています。少し待ってから送ってください'); return; }
+  addMsg(myId, myName, text);
+  $('msgIn').value = ''; autoGrow();
+}
+$('sendBtn').onclick = sendText;
+$('msgIn').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendText(); }
+});
+function autoGrow() { const t = $('msgIn'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
+$('msgIn').addEventListener('input', autoGrow);
+
+/* ---------- 画像・動画 ---------- */
+$('attachBtn').onclick = () => $('fileIn').click();
+$('fileIn').onchange = e => { [...e.target.files].forEach(queueFile); e.target.value = ''; };
+$('msgIn').addEventListener('paste', e => {
+  const files = [...(e.clipboardData && e.clipboardData.files || [])];
+  if (files.length) { e.preventDefault(); files.forEach(queueFile); }
+});
+let dragN = 0;
+addEventListener('dragenter', e => { if (!entered) return; dragN++; $('drop').style.display = 'flex'; e.preventDefault(); });
+addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').style.display = 'none'; } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault(); dragN = 0; $('drop').style.display = 'none';
+  if (!entered) return;
+  [...(e.dataTransfer && e.dataTransfer.files || [])].forEach(queueFile);
+});
+
+let fileQueue = Promise.resolve();
+function queueFile(f) { fileQueue = fileQueue.then(() => sendFile(f)).catch(() => {}); }
+
+async function compressImage(file) {
+  if (file.type === 'image/gif') return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+    return b && b.size < file.size ? b : file;
+  } catch (e) { return file; }
+}
+
+async function sendFile(f) {
+  const isImg = /^image\//.test(f.type), isVid = /^video\//.test(f.type);
+  if (!isImg && !isVid) { toast('画像か動画だけ送れます'); return; }
+  let blob = isImg ? await compressImage(f) : f;
+  const limit = isImg ? MAX_IMAGE : MAX_VIDEO;
+  if (blob.size > limit) { toast((isImg ? '画像' : '動画') + 'は' + (limit / 1048576) + 'MBまでです（' + (blob.size / 1048576).toFixed(1) + 'MB）'); return; }
+  if (!client || !client.connected) { toast('接続が切れています'); return; }
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  const mime = blob.type || f.type;
+  const fid = rand(10), n = Math.max(1, Math.ceil(buf.length / CHUNK));
+  const shell = msgShell(myId, myName);
+  const st = document.createElement('span'); st.className = 'time'; shell.div.appendChild(st);
+  for (let i = 0; i < n; i++) {
+    await send({ t: 'fc', id: fid, i, c: n, name: f.name, mime }, buf.subarray(i * CHUNK, (i + 1) * CHUNK), 1);
+    st.textContent = '送信中… ' + Math.floor((i + 1) / n * 100) + '%';
+    if (i % 4 === 3) await sleep(80);
+  }
+  st.remove();
+  putMedia(shell, new Blob([buf], { type: mime }), f.name);
+}
+
+/* ---------- 表示 ---------- */
+function colorOf(id) {
+  let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return 'hsl(' + (h % 360) + ',70%,68%)';
+}
+function msgShell(id, name) {
+  const log = $('log');
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const div = document.createElement('div'); div.className = 'msg';
+  const who = document.createElement('span'); who.className = 'who';
+  who.textContent = name; who.style.color = colorOf(id);
+  div.appendChild(who);
+  const t = document.createElement('span'); t.className = 'time';
+  t.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  log.appendChild(div);
+  const done = () => { if (atBottom || id === myId) log.scrollTop = log.scrollHeight; };
+  return { div, t, done };
+}
+function addMsg(id, name, text) {
+  const s = msgShell(id, name);
+  const sp = document.createElement('span'); sp.textContent = text;
+  s.div.append(sp, s.t); s.done();
+}
+function putMedia(s, blob, fname) {
+  const url = URL.createObjectURL(blob);
+  let el;
+  if (blob.type.startsWith('image/')) {
+    el = document.createElement('img'); el.alt = fname;
+    el.onload = () => { const l = $('log'); l.scrollTop = l.scrollHeight; };
+    el.onclick = () => window.open(url, '_blank');
+  } else {
+    el = document.createElement('video'); el.controls = true; el.playsInline = true; el.preload = 'metadata';
+  }
+  el.src = url; el.className = 'media';
+  const a = document.createElement('a'); a.className = 'dl'; a.href = url; a.download = fname; a.textContent = '保存';
+  s.div.append(s.t, el, a); s.done();
+}
+function sys(text) {
+  const d = document.createElement('div'); d.className = 'sys'; d.textContent = text;
+  $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight;
+}
+let toastT;
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2400); }
+
+function memberRow(id, name, vc, isMuted, isMe) {
+  const row = document.createElement('div'); row.className = 'mem';
+  const dot = document.createElement('span'); dot.className = 'dot';
+  const nm = document.createElement('span'); nm.className = 'mname';
+  nm.textContent = name; nm.style.color = colorOf(id);
+  if (isMe) { const t = document.createElement('span'); t.className = 'me-tag'; t.textContent = '(自分)'; nm.appendChild(t); }
+  row.append(dot, nm);
+  let meter = null;
+  if (vc) {
+    meter = document.createElement('span'); meter.className = 'meter' + (isMuted ? ' muted' : '');
+    meter.innerHTML = '<i></i><i></i><i></i><i></i>';
+    row.appendChild(meter);
+  }
+  return { row, meter };
+}
+let myMeter = null;
+function renderMembers() {
+  const box = $('members'); box.innerHTML = '';
+  const me = memberRow(myId, myName, inVC, muted, true);
+  box.appendChild(me.row); myMeter = me.meter;
+  members.forEach((m, id) => {
+    const r = memberRow(id, m.name, m.inVC, m.muted, false);
+    m.el = r.meter; box.appendChild(r.row);
+  });
+  document.title = 'LinkRoom (' + (members.size + 1) + ')';
+}
+
+/* ---------- 招待リンク・退出 ---------- */
+$('copyBtn').onclick = async () => {
+  if (!/^https?:$/.test(location.protocol) || location.origin === 'null') { toast('公開したURLで開いてください'); return; }
+  const url = location.origin + location.pathname + location.hash;
+  try { await navigator.clipboard.writeText(url); toast('招待リンクをコピーしました'); }
+  catch (e) { prompt('このリンクを友達に送ってください', url); }
+};
+$('leaveBtn').onclick = () => {
+  leaveVC(true);
+  if (client && client.connected) client.publish(topic, byePayload, { qos: 0 });
+  setTimeout(() => { try { client && client.end(true); } catch (e) {} location.href = location.pathname; }, 300);
+};
+addEventListener('pagehide', () => {
+  try { if (client && client.connected) client.publish(topic, byePayload, { qos: 0 }); } catch (e) {}
+});
+
+/* ---------- ボイスチャット（中継） ---------- */
+// μ-law（電話と同じ方式）で音声を小さくして送る
+const MU_DEC = new Float32Array(256);
+for (let u = 0; u < 256; u++) {
+  const v = ~u & 0xFF, sign = v & 0x80, exp = (v >> 4) & 7, mant = v & 0x0F;
+  let x = ((mant << 3) + 132) << exp; x -= 132;
+  MU_DEC[u] = (sign ? -x : x) / 32768;
+}
+function muEnc(s) {
+  let x = Math.max(-1, Math.min(1, s)) * 32767 | 0;
+  const sign = x < 0 ? 0x80 : 0; if (x < 0) x = -x;
+  x += 132; if (x > 32767) x = 32767;
+  let exp = 7; for (let mask = 0x4000; (x & mask) === 0 && exp > 0; exp--, mask >>= 1);
+  const mant = (x >> (exp + 3)) & 0x0F;
+  return ~(sign | (exp << 4) | mant) & 0xFF;
+}
+function silentWavUrl() {
+  const n = 800, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+
+$('vcBtn').onclick = () => inVC ? leaveVC() : joinVC();
+$('muteBtn').onclick = () => {
+  muted = !muted;
+  $('muteBtn').classList.toggle('on', muted);
+  $('muteBtn').textContent = muted ? 'ミュート中' : 'ミュート';
+  send({ t: 'mute', v: muted }, null, 1);
+  renderMembers();
+};
+
+async function joinVC() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) { toast('マイクが使えません（ブラウザのマイク許可を確認してください）'); return; }
+  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') await ctx.resume();
+  // iPhoneのマナーモードでも音が出るようにする
+  try { if (!silentAudio) { silentAudio = new Audio(silentWavUrl()); silentAudio.loop = true; } silentAudio.play().catch(() => {}); } catch (e) {}
+  const src = ctx.createMediaStreamSource(stream);
+  proc = ctx.createScriptProcessor(4096, 1, 1);
+  const ratio = ctx.sampleRate / SR;
+  let pending = new Float32Array(0);
+  proc.onaudioprocess = e => {
+    if (!inVC) return;
+    const input = e.inputBuffer.getChannelData(0);
+    const outLen = Math.floor(input.length / ratio);
+    const down = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const a = Math.floor(i * ratio), b2 = Math.min(input.length, Math.floor((i + 1) * ratio));
+      let s = 0; for (let k = a; k < b2; k++) s += input[k];
+      down[i] = s / Math.max(1, b2 - a);
+    }
+    const merged = new Float32Array(pending.length + down.length);
+    merged.set(pending); merged.set(down, pending.length);
+    pending = merged;
+    while (pending.length >= FRAME) {
+      const frame = pending.subarray(0, FRAME);
+      let sum = 0; for (let k = 0; k < FRAME; k++) sum += frame[k] * frame[k];
+      const rms = Math.sqrt(sum / FRAME);
+      myLevel = Math.min(1, rms * 6);
+      if (rms > 0.012) hang = 4; else if (hang > 0) hang--;
+      if (!muted && hang > 0) {
+        const enc = new Uint8Array(FRAME);
+        for (let k = 0; k < FRAME; k++) enc[k] = muEnc(frame[k]);
+        send({ t: 'au', s: seq++ }, enc, 0);
+      }
+      pending = pending.slice(FRAME);
+    }
+  };
+  src.connect(proc); proc.connect(ctx.destination);
+  inVC = true; muted = false;
+  $('vcBtn').className = 'on'; $('vcBtn').textContent = 'VC退出';
+  $('muteBtn').classList.remove('hidden', 'on'); $('muteBtn').textContent = 'ミュート';
+  send({ t: 'vc', v: true, muted: false }, null, 1);
+  sys('VCに参加しました（声は少し遅れて届きます）');
+  renderMembers(); meterLoop();
+}
+
+function leaveVC(silent) {
+  if (!inVC) return;
+  inVC = false;
+  try { proc && proc.disconnect(); } catch (e) {}
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; proc = null; muted = false; myLevel = 0;
+  try { silentAudio && silentAudio.pause(); } catch (e) {}
+  $('vcBtn').className = 'off'; $('vcBtn').textContent = '🎙 VC参加';
+  $('muteBtn').classList.add('hidden');
+  if (!silent) { send({ t: 'vc', v: false }, null, 1); sys('VCから抜けました'); }
+  renderMembers();
+}
+
+function onAudio(m, bin) {
+  if (!bin || !bin.length) return;
+  let sum = 0;
+  const lin = new Float32Array(bin.length);
+  for (let i = 0; i < bin.length; i++) { lin[i] = MU_DEC[bin[i]]; sum += lin[i] * lin[i]; }
+  m.lvl = Math.min(1, Math.sqrt(sum / bin.length) * 6);
+  if (!inVC || !ctx) return; // VCに入っていない人には流さない
+  // 再生用のサンプリング周波数に合わせる
+  const outRate = ctx.sampleRate, outLen = Math.floor(lin.length * outRate / SR);
+  const buf = ctx.createBuffer(1, outLen, outRate);
+  const ch = buf.getChannelData(0), step = SR / outRate;
+  for (let i = 0; i < outLen; i++) {
+    const p = i * step, a = Math.floor(p), f = p - a;
+    ch[i] = lin[a] * (1 - f) + (lin[Math.min(a + 1, lin.length - 1)] || 0) * f;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(ctx.destination);
+  const now = ctx.currentTime;
+  if (m.next < now + 0.05 || m.next > now + 1.5) m.next = now + 0.3; // 揺れ対策の待ち時間
+  src.start(m.next);
+  m.next += buf.duration;
+}
+
+function meterLoop() {
+  if (myMeter) myMeter.style.setProperty('--lvl', (inVC && !muted && hang > 0 ? myLevel : 0).toFixed(2));
+  members.forEach(m => {
+    if (m.el) m.el.style.setProperty('--lvl', m.muted ? 0 : m.lvl.toFixed(2));
+    m.lvl *= 0.88;
+  });
+  if (inVC) requestAnimationFrame(meterLoop);
+  else document.querySelectorAll('.meter').forEach(el => el.style.setProperty('--lvl', 0));
+}
+// VCに入っていなくても相手のマークは動かす
+setInterval(() => { if (!inVC && entered) { members.forEach(m => { if (m.el) m.el.style.setProperty('--lvl', m.muted ? 0 : m.lvl.toFixed(2)); m.lvl *= 0.6; }); } }, 100);
+})();
+</script>
+</body>
+</html>

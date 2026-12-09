@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>LinkRoom</title>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <style>
 :root{
   --bg:#0d0f14;--panel:#151923;--panel2:#1c2130;--line:#262c3d;
@@ -39,6 +39,10 @@ header{grid-column:1/3;display:flex;align-items:center;gap:10px;padding:10px 14p
 .hbtn{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px}
 .hbtn:hover{border-color:var(--accent)}
 .spacer{flex:1}
+.net{font-size:12px;color:var(--sub)}
+.net.ok{color:var(--ok)}
+.net.ng{color:var(--ng)}
+.vctip{font-size:10px;color:var(--sub);padding:0 12px 8px;text-align:center}
 #nameBox{display:flex;align-items:center;gap:6px}
 #nameBox input{width:150px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;outline:none}
 #nameBox input:focus{border-color:var(--accent)}
@@ -103,7 +107,7 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 <div id="entry">
   <div class="card">
     <h1>LinkRoom</h1>
-    <p id="entryDesc">リンクを渡すだけで話せるルーム。<br>会話はサーバーに保存されず、全員が抜けると消えます。</p>
+    <p id="entryDesc">リンクを渡すだけで話せるルーム。<br>会話は暗号化され、どこにも保存されません。</p>
     <label for="nameIn">あなたの名前</label>
     <input id="nameIn" class="field" maxlength="24" placeholder="例：Steve67" autocomplete="off">
     <div class="hint">チャットやVCでみんなに表示される名前です（あとで変更できます）。ルームは自動で作られます。</div>
@@ -117,6 +121,7 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
   <header>
     <span class="logo">LinkRoom</span>
     <span class="room" id="roomLabel"></span>
+    <span class="net" id="net">● 接続中…</span>
     <button class="hbtn" id="copyBtn">招待リンクをコピー</button>
     <span class="spacer"></span>
     <div id="nameBox">
@@ -132,6 +137,7 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
       <button id="vcBtn" class="off">🎙 VC参加</button>
       <button id="muteBtn" class="hidden">ミュート</button>
     </div>
+    <div class="vctip" id="vcTip">VCはイヤホン推奨（スピーカーだと声が反響します）</div>
   </aside>
   <main>
     <div id="log"></div>
@@ -149,204 +155,237 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 <script>
 (() => {
 'use strict';
-const PREFIX = 'linkroom-v1-';
-const MAX_FILE = 25 * 1024 * 1024; // 25MB
+/* =========================================================
+   LinkRoom v2 — 中継サーバー（公開MQTT）経由・エンドツーエンド暗号化
+   招待リンク: https://…/linkroom/#<ルームID>.<暗号キー>
+   #から後ろはサーバーに送られないので、キーを知っているのはリンクを持つ人だけ
+   ========================================================= */
+const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+];
+const TOPIC_PREFIX = 'linkroom-v2/';
+const CHUNK = 48 * 1024;            // 画像・動画を分割するサイズ
+const MAX_VIDEO = 8 * 1024 * 1024;  // 動画は8MBまで
+const MAX_IMAGE = 8 * 1024 * 1024;
+const SR = 16000;                   // 音声のサンプリング周波数
+const FRAME = 3200;                 // 200msごとに送る
 const $ = id => document.getElementById(id);
 
-let roomCode = (location.hash || '').replace('#', '').trim();
+const myId = rand(10);
 let myName = '';
-let peer = null;          // 自分の本体
-let lobbyPeer = null;     // 新しく来た人に名簿を渡す受付役
-const members = new Map(); // peerId -> {conn,name,inVC,muted,lobby,call,audio,an,el}
-let localStream = null, inVC = false, muted = false, audioCtx = null, myAnalyser = null;
-let joinTimer = null, warnedJoin = false;
+let roomId = '', key = null, topic = '';
+let client = null, byePayload = null;
+const members = new Map(); // id -> {name,inVC,muted,last,lvl,next,el}
+let inVC = false, muted = false, ctx = null, stream = null, proc = null, silentAudio = null;
+let myLevel = 0, hang = 0, seq = 0;
+let entered = false;
 
-// 同じタブで別の招待リンクを開いたときは読み込み直す
-addEventListener('hashchange', () => location.reload());
+/* ---------- 小さな道具 ---------- */
+function rand(n) {
+  const a = 'abcdefghijkmnpqrstuvwxyz23456789';
+  const b = crypto.getRandomValues(new Uint8Array(n));
+  return [...b].map(x => a[x % a.length]).join('');
+}
+const b64u = {
+  enc: u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  dec: s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clean = s => (String(s || '').trim() || 'Guest').slice(0, 24);
+const randName = () => 'Guest' + Math.floor(1000 + Math.random() * 9000);
+
+/* ---------- 暗号化 ---------- */
+async function seal(obj, bin) {
+  const j = new TextEncoder().encode(JSON.stringify(obj));
+  const b = bin ? new Uint8Array(bin.buffer ? bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.byteLength) : bin) : new Uint8Array(0);
+  const plain = new Uint8Array(4 + j.length + b.length);
+  new DataView(plain.buffer).setUint32(0, j.length);
+  plain.set(j, 4); plain.set(b, 4 + j.length);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain));
+  const out = new Uint8Array(12 + ct.length);
+  out.set(iv); out.set(ct, 12);
+  return out;
+}
+async function unseal(payload) {
+  const u = new Uint8Array(payload);
+  const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, key, u.slice(12)));
+  const jl = new DataView(pt.buffer).getUint32(0);
+  return { obj: JSON.parse(new TextDecoder().decode(pt.slice(4, 4 + jl))), bin: pt.slice(4 + jl) };
+}
+async function send(obj, bin, qos = 0) {
+  if (!client || !client.connected) return false;
+  obj.f = myId; obj.n = myName;
+  const p = await seal(obj, bin);
+  client.publish(topic, toBuf(p), { qos });
+  return true;
+}
+// mqtt.js が受け取れる形にする
+function toBuf(u8) { return (window.Buffer && Buffer.from) ? Buffer.from(u8) : u8; }
 
 /* ---------- 入室画面 ---------- */
-const randName = () => 'Guest' + Math.floor(1000 + Math.random() * 9000);
-if (roomCode) {
+addEventListener('hashchange', () => location.reload());
+const hash = (location.hash || '').replace('#', '').trim();
+const m0 = hash.match(/^([a-z0-9]{6,20})\.([A-Za-z0-9_-]{20,})$/);
+if (m0) {
   $('enterBtn').textContent = '入室する';
-  $('entryDesc').innerHTML = 'ルーム <b>' + escapeHtml(roomCode) + '</b> に招待されています。';
+  $('entryDesc').textContent = 'ルームに招待されています。名前を入れて入室してください。';
+} else if (hash) {
+  $('entryDesc').textContent = 'このリンクは古い形式なので使えません。新しくルームを作って、招待リンクを送り直してください。';
 }
 $('nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('enterBtn').click(); });
-$('enterBtn').onclick = () => {
-  myName = ($('nameIn').value.trim() || randName()).slice(0, 24);
-  if (!roomCode) {
-    roomCode = Math.random().toString(36).slice(2, 8);
-    try { history.replaceState(null, '', '#' + roomCode); } catch (e) {}
-  }
+$('enterBtn').onclick = async () => {
+  if (!window.mqtt || !crypto.subtle) { $('entryStatus').textContent = 'このブラウザでは使えません（https のページで開いてください）'; return; }
+  myName = clean($('nameIn').value || randName());
   $('enterBtn').disabled = true;
   $('entryStatus').textContent = '接続中…';
-  start();
+  let raw;
+  if (m0) { roomId = m0[1]; raw = b64u.dec(m0[2]); }
+  else {
+    roomId = rand(10); raw = crypto.getRandomValues(new Uint8Array(16));
+    try { history.replaceState(null, '', '#' + roomId + '.' + b64u.enc(raw)); } catch (e) {}
+  }
+  try { key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']); }
+  catch (e) { $('entryStatus').textContent = 'リンクが壊れています。もう一度コピーしてもらってください。'; $('enterBtn').disabled = false; return; }
+  topic = TOPIC_PREFIX + roomId;
+  byePayload = toBuf(await seal({ t: 'bye', f: myId, n: myName }));
+  showApp();
+  connectBroker(0);
 };
 
-/* ---------- 接続 ---------- */
-const lobbyId = () => PREFIX + roomCode;
-
-function start() {
-  peer = new Peer();
-  peer.on('open', () => {
-    $('entry').classList.add('hidden');
-    $('app').classList.remove('hidden');
-    $('roomLabel').textContent = '#' + roomCode;
-    $('nameEdit').value = myName;
-    renderMembers();
-    sys('ルーム #' + roomCode + ' に入りました');
-    joinLobby();
-  });
-  peer.on('connection', setupConn);
-  peer.on('call', onIncomingCall);
-  peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
-  peer.on('error', e => {
-    if (e.type === 'peer-unavailable') {
-      if (String(e.message).includes(lobbyId())) claimLobby();
-    } else if (['network', 'server-error', 'socket-error', 'browser-incompatible'].includes(e.type)) {
-      $('entryStatus').textContent = '接続に失敗しました（' + e.type + '）。Claudeのプレビューでは動きません。公開したURLで開いてください。';
-      $('enterBtn').disabled = false;
-      try { peer.destroy(); } catch (x) {}
-      toast('接続エラー: ' + e.type);
-    }
-  });
-}
-
-// 受付に名簿をもらいに行く。受付がいなければ自分が受付になる
-function joinLobby() {
-  if (lobbyPeer) return;
-  const lc = peer.connect(lobbyId(), { reliable: true });
-  clearTimeout(joinTimer);
-  joinTimer = setTimeout(() => {
-    try { lc.close(); } catch (e) {}
-    if (members.size === 0 && !warnedJoin) {
-      warnedJoin = true;
-      sys('⚠ ルームに人がいるのに、つながれませんでした。ネットの設定で直接通信が止められている可能性があります（下の「接続のヒント」参照）');
-      showHint();
-    }
-    claimLobby();
-  }, 8000);
-  lc.on('data', d => {
-    if (d && d.t === 'list') {
-      clearTimeout(joinTimer);
-      d.ids.forEach(connectTo);
-      setTimeout(() => lc.close(), 500);
-    }
-  });
-}
-
-function claimLobby() {
-  if (lobbyPeer) return;
-  clearTimeout(joinTimer);
-  lobbyPeer = new Peer(lobbyId());
-  lobbyPeer.on('open', () => broadcast({ t: 'lobby', v: true }));
-  lobbyPeer.on('connection', c => {
-    c.on('open', () => {
-      c.send({ t: 'list', ids: [peer.id, ...members.keys()] });
-      setTimeout(() => c.close(), 3000);
-    });
-  });
-  lobbyPeer.on('disconnected', () => { try { lobbyPeer.reconnect(); } catch (e) {} });
-  lobbyPeer.on('error', e => {
-    if (e.type === 'unavailable-id') {   // 他の人が先に受付になった
-      lobbyPeer.destroy(); lobbyPeer = null;
-      setTimeout(joinLobby, 500 + Math.random() * 1000);
-    }
-  });
-}
-
-function connectTo(id) {
-  if (!id || id === peer.id || members.has(id)) return;
-  const c = peer.connect(id, { reliable: true });
-  setupConn(c);
-  setTimeout(() => {
-    if (!c.open) {
-      sys('⚠ メンバーの1人とつながれませんでした（回線やルーターの制限の可能性）');
-      showHint();
-    }
-  }, 12000);
-}
-
-let hintShown = false;
-function showHint() {
-  if (hintShown) return; hintShown = true;
-  sys('接続のヒント：①全員が同じWi-Fi名（例：〇〇-5G と 〇〇-2G は別扱いになることがあります）につないでいるか ②ゲスト用Wi-Fiでないか ③ルーターの「プライバシーセパレーター／APアイソレーション」がオフか ④スマホの携帯回線ではないか');
-}
-
-function setupConn(c) {
-  // 接続ができた時点で登録しておく（あいさつが先に届いても取りこぼさない）
-  const old = members.get(c.peer);
-  if (old && old.conn && old.conn.open && old.conn !== c) { c.close(); return; }
-  members.set(c.peer, Object.assign(old || { name: '…', inVC: false, muted: false, lobby: false }, { conn: c, last: Date.now() }));
-  c.on('open', () => {
-    const m = members.get(c.peer);
-    if (m) m.last = Date.now();
-    c.send({ t: 'hello', name: myName, vc: inVC, muted, lobby: !!lobbyPeer });
-    renderMembers();
-  });
-  c.on('data', d => onData(c.peer, d));
-  c.on('close', () => { const m = members.get(c.peer); if (m && m.conn === c) removeMember(c.peer); });
-  c.on('error', () => { const m = members.get(c.peer); if (m && m.conn === c) removeMember(c.peer); });
-}
-
-function removeMember(id) {
-  const m = members.get(id);
-  if (!m) return;
-  members.delete(id);
-  closeCall(m);
-  if (m.name !== '…') sys(m.name + ' が退出しました');
+function showApp() {
+  $('entry').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('roomLabel').textContent = '#' + roomId.slice(0, 6);
+  $('nameEdit').value = myName;
+  entered = true;
   renderMembers();
-  if (m.lobby) setTimeout(joinLobby, 300 + Math.random() * 1500); // 受付が抜けたら引き継ぐ
+  sys('ルームに入りました。招待リンクをコピーして友達に送ってください。');
 }
 
-// 生存確認：4秒ごとに送り、15秒反応がない人は退出扱い
-setInterval(() => {
-  if (!peer) return;
-  broadcast({ t: 'ping' });
-  const now = Date.now();
-  members.forEach((m, id) => { if (m.last && now - m.last > 15000) { try { m.conn.close(); } catch (e) {} removeMember(id); } });
-}, 4000);
-
-function broadcast(obj) {
-  members.forEach(m => { if (m.conn && m.conn.open) { try { m.conn.send(obj); } catch (e) {} } });
+/* ---------- 中継サーバー接続 ---------- */
+function setNet(state) {
+  const el = $('net');
+  el.className = 'net' + (state === 'ok' ? ' ok' : state === 'ng' ? ' ng' : '');
+  el.textContent = state === 'ok' ? '● 接続OK' : state === 'ng' ? '● 接続できません' : '● 再接続中…';
+}
+function connectBroker(i) {
+  setNet('wait');
+  let first = true, settled = false;
+  const c = mqtt.connect(BROKERS[i], {
+    clientId: 'lr_' + myId + '_' + rand(4),
+    clean: true, connectTimeout: 7000, reconnectPeriod: 2000, keepalive: 20,
+    will: { topic, payload: byePayload, qos: 0, retain: false },
+  });
+  const fail = () => {
+    if (settled) return; settled = true;
+    try { c.end(true); } catch (e) {}
+    if (i + 1 < BROKERS.length) connectBroker(i + 1);
+    else { setNet('ng'); sys('⚠ 中継サーバーにつながりませんでした。ネット接続を確認して、ページを再読み込みしてください。'); }
+  };
+  const timer = setTimeout(fail, 8000);
+  c.on('connect', () => {
+    clearTimeout(timer); settled = true;
+    client = c;
+    c.subscribe(topic, { qos: 1 });
+    setNet('ok');
+    send({ t: 'hello', vc: inVC, muted, re: !first }, null, 1);
+    first = false;
+  });
+  c.on('message', (tp, payload) => { if (tp === topic) onMessage(payload); });
+  c.on('offline', () => { if (settled) setNet('wait'); });
+  c.on('reconnect', () => { if (settled) setNet('wait'); });
+  c.on('error', () => { if (!settled) fail(); });
 }
 
 /* ---------- 受信 ---------- */
-function onData(id, d) {
-  const m = members.get(id);
-  if (!m || !d || typeof d !== 'object') return;
+const incoming = new Map(); // fileId -> {parts,got,n,name,mime,shell}
+
+async function onMessage(payload) {
+  let msg;
+  try { msg = await unseal(payload); } catch (e) { return; } // キーが違う・壊れたデータは無視
+  const { obj: d, bin } = msg;
+  if (!d || typeof d !== 'object' || d.f === myId || typeof d.f !== 'string') return;
+  const id = d.f.slice(0, 32);
+  let m = members.get(id);
+  const isNew = !m;
+  if (d.t === 'bye') {
+    if (m) { members.delete(id); sys(m.name + ' が退出しました'); renderMembers(); }
+    return;
+  }
+  if (isNew) {
+    m = { name: clean(d.n), inVC: false, muted: false, last: 0, lvl: 0, next: 0, el: null };
+    members.set(id, m);
+  }
   m.last = Date.now();
   switch (d.t) {
-    case 'bye': removeMember(id); break;
-    case 'ping': break;
-    case 'hello': {
-      const first = m.name === '…';
-      m.name = clean(d.name); m.inVC = !!d.vc; m.muted = !!d.muted; m.lobby = !!d.lobby;
-      // 相手に自分のあいさつが届いていない可能性があるので、1回だけ返す
-      if (!d.ack && m.conn && m.conn.open) m.conn.send({ t: 'hello', ack: true, name: myName, vc: inVC, muted, lobby: !!lobbyPeer });
-      if (first) sys(m.name + ' が入室しました');
+    case 'hello':
+      m.inVC = !!d.vc; m.muted = !!d.muted; m.name = clean(d.n);
+      if (isNew && !d.re) sys(m.name + ' が入室しました');
+      // 新しく来た人に自分の存在を知らせる（ぶつからないよう少しずらす）
+      setTimeout(() => send({ t: 'state', vc: inVC, muted }), 200 + Math.random() * 800);
       renderMembers(); break;
-    }
+    case 'state':
+      m.inVC = !!d.vc; m.muted = !!d.muted; m.name = clean(d.n);
+      if (isNew) renderMembers(); else renderMembers();
+      break;
     case 'name': {
-      const before = m.name; m.name = clean(d.name);
-      sys(before + ' → ' + m.name + ' に名前を変更しました');
+      const before = m.name; m.name = clean(d.n);
+      if (!isNew && before !== m.name) sys(before + ' → ' + m.name + ' に名前を変更しました');
       renderMembers(); break;
     }
-    case 'chat': addMsg(id, m.name, String(d.text || '').slice(0, 4000)); break;
-    case 'file': {
-      if (!(d.data instanceof ArrayBuffer) && !ArrayBuffer.isView(d.data)) break;
-      const blob = new Blob([d.data], { type: String(d.mime || '') });
-      addMedia(id, m.name, blob, String(d.name || 'file')); break;
-    }
+    case 'chat':
+      if (isNew) renderMembers();
+      addMsg(id, m.name, String(d.text || '').slice(0, 4000)); break;
+    case 'fc': onChunk(id, m, d, bin); break;
     case 'vc':
       m.inVC = !!d.v; m.muted = !!d.muted;
-      if (!m.inVC) closeCall(m);
       sys(m.name + (m.inVC ? ' がVCに参加しました' : ' がVCから抜けました'));
       renderMembers(); break;
     case 'mute': m.muted = !!d.v; renderMembers(); break;
-    case 'lobby': m.lobby = !!d.v; break;
+    case 'au': onAudio(m, bin); break;
+    default: if (isNew) renderMembers();
   }
 }
-const clean = s => (String(s || '').trim() || 'Guest').slice(0, 24);
+
+function onChunk(id, m, d, bin) {
+  const fid = String(d.id || '').slice(0, 20);
+  const n = Math.min(+d.c || 0, 400), i = +d.i;
+  if (!fid || !n || !(i >= 0 && i < n)) return;
+  let f = incoming.get(fid);
+  if (!f) {
+    const mime = String(d.mime || '');
+    if (!/^(image|video)\//.test(mime)) return;
+    f = { parts: new Array(n), got: 0, n, name: String(d.name || 'file').slice(0, 100), mime, shell: msgShell(id, m.name), t: Date.now() };
+    f.status = document.createElement('span'); f.status.className = 'time';
+    f.shell.div.appendChild(f.status);
+    incoming.set(fid, f);
+  }
+  if (!f.parts[i]) { f.parts[i] = bin; f.got++; }
+  f.status.textContent = '受信中… ' + Math.floor(f.got / f.n * 100) + '%';
+  if (f.got === f.n) {
+    incoming.delete(fid);
+    f.status.remove();
+    putMedia(f.shell, new Blob(f.parts, { type: f.mime }), f.name);
+  }
+}
+// 途中で止まった受信を片付ける
+setInterval(() => {
+  const now = Date.now();
+  incoming.forEach((f, k) => { if (now - f.t > 180000) { f.status.textContent = '受信に失敗しました'; incoming.delete(k); } });
+}, 30000);
+
+/* ---------- 生存確認 ---------- */
+setInterval(() => {
+  if (!client || !client.connected) return;
+  send({ t: 'state', vc: inVC, muted });
+  const now = Date.now();
+  members.forEach((m, id) => {
+    if (now - m.last > 16000) { members.delete(id); sys(m.name + ' が退出しました'); renderMembers(); }
+  });
+}, 5000);
 
 /* ---------- 名前変更 ---------- */
 function saveName() {
@@ -354,18 +393,18 @@ function saveName() {
   if (n === myName) return;
   sys(myName + ' → ' + n + ' に名前を変更しました');
   myName = n; $('nameEdit').value = n;
-  broadcast({ t: 'name', name: n });
+  send({ t: 'name' }, null, 1);
   renderMembers();
 }
 $('nameSave').onclick = saveName;
 $('nameEdit').addEventListener('keydown', e => { if (e.key === 'Enter') { saveName(); e.target.blur(); } });
 
 /* ---------- チャット ---------- */
-function sendText() {
+async function sendText() {
   const text = $('msgIn').value.trim();
   if (!text) return;
-  broadcast({ t: 'chat', text });
-  addMsg(peer.id, myName, text);
+  if (!(await send({ t: 'chat', text }, null, 1))) { toast('接続が切れています。少し待ってから送ってください'); return; }
+  addMsg(myId, myName, text);
   $('msgIn').value = ''; autoGrow();
 }
 $('sendBtn').onclick = sendText;
@@ -377,28 +416,56 @@ $('msgIn').addEventListener('input', autoGrow);
 
 /* ---------- 画像・動画 ---------- */
 $('attachBtn').onclick = () => $('fileIn').click();
-$('fileIn').onchange = e => { [...e.target.files].forEach(sendFile); e.target.value = ''; };
+$('fileIn').onchange = e => { [...e.target.files].forEach(queueFile); e.target.value = ''; };
 $('msgIn').addEventListener('paste', e => {
   const files = [...(e.clipboardData && e.clipboardData.files || [])];
-  if (files.length) { e.preventDefault(); files.forEach(sendFile); }
+  if (files.length) { e.preventDefault(); files.forEach(queueFile); }
 });
 let dragN = 0;
-addEventListener('dragenter', e => { if ($('app').classList.contains('hidden')) return; dragN++; $('drop').style.display = 'flex'; e.preventDefault(); });
+addEventListener('dragenter', e => { if (!entered) return; dragN++; $('drop').style.display = 'flex'; e.preventDefault(); });
 addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').style.display = 'none'; } });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => {
   e.preventDefault(); dragN = 0; $('drop').style.display = 'none';
-  if ($('app').classList.contains('hidden')) return;
-  [...(e.dataTransfer && e.dataTransfer.files || [])].forEach(sendFile);
+  if (!entered) return;
+  [...(e.dataTransfer && e.dataTransfer.files || [])].forEach(queueFile);
 });
 
+let fileQueue = Promise.resolve();
+function queueFile(f) { fileQueue = fileQueue.then(() => sendFile(f)).catch(() => {}); }
+
+async function compressImage(file) {
+  if (file.type === 'image/gif') return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+    return b && b.size < file.size ? b : file;
+  } catch (e) { return file; }
+}
+
 async function sendFile(f) {
-  if (!/^(image|video)\//.test(f.type)) { toast('画像か動画だけ送れます'); return; }
-  if (f.size > MAX_FILE) { toast('25MBまでです（' + (f.size / 1048576).toFixed(1) + 'MB）'); return; }
-  toast('送信中… ' + f.name);
-  const buf = await f.arrayBuffer();
-  broadcast({ t: 'file', name: f.name, mime: f.type, data: buf });
-  addMedia(peer.id, myName, f, f.name);
+  const isImg = /^image\//.test(f.type), isVid = /^video\//.test(f.type);
+  if (!isImg && !isVid) { toast('画像か動画だけ送れます'); return; }
+  let blob = isImg ? await compressImage(f) : f;
+  const limit = isImg ? MAX_IMAGE : MAX_VIDEO;
+  if (blob.size > limit) { toast((isImg ? '画像' : '動画') + 'は' + (limit / 1048576) + 'MBまでです（' + (blob.size / 1048576).toFixed(1) + 'MB）'); return; }
+  if (!client || !client.connected) { toast('接続が切れています'); return; }
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  const mime = blob.type || f.type;
+  const fid = rand(10), n = Math.max(1, Math.ceil(buf.length / CHUNK));
+  const shell = msgShell(myId, myName);
+  const st = document.createElement('span'); st.className = 'time'; shell.div.appendChild(st);
+  for (let i = 0; i < n; i++) {
+    await send({ t: 'fc', id: fid, i, c: n, name: f.name, mime }, buf.subarray(i * CHUNK, (i + 1) * CHUNK), 1);
+    st.textContent = '送信中… ' + Math.floor((i + 1) / n * 100) + '%';
+    if (i % 4 === 3) await sleep(80);
+  }
+  st.remove();
+  putMedia(shell, new Blob([buf], { type: mime }), f.name);
 }
 
 /* ---------- 表示 ---------- */
@@ -413,43 +480,37 @@ function msgShell(id, name) {
   const who = document.createElement('span'); who.className = 'who';
   who.textContent = name; who.style.color = colorOf(id);
   div.appendChild(who);
+  const t = document.createElement('span'); t.className = 'time';
+  t.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   log.appendChild(div);
-  return { div, done: () => {
-    const t = document.createElement('span'); t.className = 'time';
-    t.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    div.appendChild(t);
-    if (atBottom || id === (peer && peer.id)) log.scrollTop = log.scrollHeight;
-  } };
+  const done = () => { if (atBottom || id === myId) log.scrollTop = log.scrollHeight; };
+  return { div, t, done };
 }
 function addMsg(id, name, text) {
   const s = msgShell(id, name);
   const sp = document.createElement('span'); sp.textContent = text;
-  s.div.appendChild(sp); s.done();
+  s.div.append(sp, s.t); s.done();
 }
-function addMedia(id, name, blob, fname) {
-  const s = msgShell(id, name);
+function putMedia(s, blob, fname) {
   const url = URL.createObjectURL(blob);
   let el;
   if (blob.type.startsWith('image/')) {
     el = document.createElement('img'); el.alt = fname;
     el.onload = () => { const l = $('log'); l.scrollTop = l.scrollHeight; };
     el.onclick = () => window.open(url, '_blank');
-  } else if (blob.type.startsWith('video/')) {
+  } else {
     el = document.createElement('video'); el.controls = true; el.playsInline = true; el.preload = 'metadata';
-  } else return;
+  }
   el.src = url; el.className = 'media';
-  s.div.appendChild(el);
   const a = document.createElement('a'); a.className = 'dl'; a.href = url; a.download = fname; a.textContent = '保存';
-  s.div.appendChild(document.createElement('br')); s.div.appendChild(a);
-  s.done();
+  s.div.append(s.t, el, a); s.done();
 }
 function sys(text) {
   const d = document.createElement('div'); d.className = 'sys'; d.textContent = text;
   $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight;
 }
 let toastT;
-function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
-function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2400); }
 
 function memberRow(id, name, vc, isMuted, isMe) {
   const row = document.createElement('div'); row.className = 'mem';
@@ -469,125 +530,161 @@ function memberRow(id, name, vc, isMuted, isMe) {
 let myMeter = null;
 function renderMembers() {
   const box = $('members'); box.innerHTML = '';
-  const me = memberRow(peer ? peer.id : 'me', myName, inVC, muted, true);
+  const me = memberRow(myId, myName, inVC, muted, true);
   box.appendChild(me.row); myMeter = me.meter;
   members.forEach((m, id) => {
-    if (m.name === '…') return;
     const r = memberRow(id, m.name, m.inVC, m.muted, false);
     m.el = r.meter; box.appendChild(r.row);
   });
   document.title = 'LinkRoom (' + (members.size + 1) + ')';
 }
 
-/* ---------- 招待リンク ---------- */
+/* ---------- 招待リンク・退出 ---------- */
 $('copyBtn').onclick = async () => {
-  if (!/^https?:$/.test(location.protocol) || location.origin === 'null') {
-    toast('プレビュー中は招待リンクを作れません。公開したURLで開いてください'); return;
-  }
-  const url = location.origin + location.pathname + '#' + roomCode;
+  if (!/^https?:$/.test(location.protocol) || location.origin === 'null') { toast('公開したURLで開いてください'); return; }
+  const url = location.origin + location.pathname + location.hash;
   try { await navigator.clipboard.writeText(url); toast('招待リンクをコピーしました'); }
   catch (e) { prompt('このリンクを友達に送ってください', url); }
 };
 $('leaveBtn').onclick = () => {
-  broadcast({ t: 'bye' });
-  setTimeout(() => { teardown(); location.href = location.pathname; }, 300);
+  leaveVC(true);
+  if (client && client.connected) client.publish(topic, byePayload, { qos: 0 });
+  setTimeout(() => { try { client && client.end(true); } catch (e) {} location.href = location.pathname; }, 300);
 };
+addEventListener('pagehide', () => {
+  try { if (client && client.connected) client.publish(topic, byePayload, { qos: 0 }); } catch (e) {}
+});
 
-/* ---------- ボイスチャット ---------- */
+/* ---------- ボイスチャット（中継） ---------- */
+// μ-law（電話と同じ方式）で音声を小さくして送る
+const MU_DEC = new Float32Array(256);
+for (let u = 0; u < 256; u++) {
+  const v = ~u & 0xFF, sign = v & 0x80, exp = (v >> 4) & 7, mant = v & 0x0F;
+  let x = ((mant << 3) + 132) << exp; x -= 132;
+  MU_DEC[u] = (sign ? -x : x) / 32768;
+}
+function muEnc(s) {
+  let x = Math.max(-1, Math.min(1, s)) * 32767 | 0;
+  const sign = x < 0 ? 0x80 : 0; if (x < 0) x = -x;
+  x += 132; if (x > 32767) x = 32767;
+  let exp = 7; for (let mask = 0x4000; (x & mask) === 0 && exp > 0; exp--, mask >>= 1);
+  const mant = (x >> (exp + 3)) & 0x0F;
+  return ~(sign | (exp << 4) | mant) & 0xFF;
+}
+function silentWavUrl() {
+  const n = 800, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+
 $('vcBtn').onclick = () => inVC ? leaveVC() : joinVC();
 $('muteBtn').onclick = () => {
   muted = !muted;
-  if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = !muted);
   $('muteBtn').classList.toggle('on', muted);
   $('muteBtn').textContent = muted ? 'ミュート中' : 'ミュート';
-  broadcast({ t: 'mute', v: muted });
+  send({ t: 'mute', v: muted }, null, 1);
   renderMembers();
 };
 
 async function joinVC() {
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  } catch (e) { toast('マイクが使えません（許可を確認してください）'); return; }
-  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === 'suspended') await audioCtx.resume();
-  myAnalyser = makeAnalyser(localStream);
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) { toast('マイクが使えません（ブラウザのマイク許可を確認してください）'); return; }
+  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') await ctx.resume();
+  // iPhoneのマナーモードでも音が出るようにする
+  try { if (!silentAudio) { silentAudio = new Audio(silentWavUrl()); silentAudio.loop = true; } silentAudio.play().catch(() => {}); } catch (e) {}
+  const src = ctx.createMediaStreamSource(stream);
+  proc = ctx.createScriptProcessor(4096, 1, 1);
+  const ratio = ctx.sampleRate / SR;
+  let pending = new Float32Array(0);
+  proc.onaudioprocess = e => {
+    if (!inVC) return;
+    const input = e.inputBuffer.getChannelData(0);
+    const outLen = Math.floor(input.length / ratio);
+    const down = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const a = Math.floor(i * ratio), b2 = Math.min(input.length, Math.floor((i + 1) * ratio));
+      let s = 0; for (let k = a; k < b2; k++) s += input[k];
+      down[i] = s / Math.max(1, b2 - a);
+    }
+    const merged = new Float32Array(pending.length + down.length);
+    merged.set(pending); merged.set(down, pending.length);
+    pending = merged;
+    while (pending.length >= FRAME) {
+      const frame = pending.subarray(0, FRAME);
+      let sum = 0; for (let k = 0; k < FRAME; k++) sum += frame[k] * frame[k];
+      const rms = Math.sqrt(sum / FRAME);
+      myLevel = Math.min(1, rms * 6);
+      if (rms > 0.012) hang = 4; else if (hang > 0) hang--;
+      if (!muted && hang > 0) {
+        const enc = new Uint8Array(FRAME);
+        for (let k = 0; k < FRAME; k++) enc[k] = muEnc(frame[k]);
+        send({ t: 'au', s: seq++ }, enc, 0);
+      }
+      pending = pending.slice(FRAME);
+    }
+  };
+  src.connect(proc); proc.connect(ctx.destination);
   inVC = true; muted = false;
   $('vcBtn').className = 'on'; $('vcBtn').textContent = 'VC退出';
   $('muteBtn').classList.remove('hidden', 'on'); $('muteBtn').textContent = 'ミュート';
-  broadcast({ t: 'vc', v: true, muted: false });
-  members.forEach((m, id) => { if (m.inVC) setupCall(peer.call(id, localStream), m); });
-  sys('VCに参加しました');
+  send({ t: 'vc', v: true, muted: false }, null, 1);
+  sys('VCに参加しました（声は少し遅れて届きます）');
   renderMembers(); meterLoop();
 }
 
-function leaveVC() {
-  members.forEach(closeCall);
-  if (localStream) localStream.getTracks().forEach(t => t.stop());
-  localStream = null; myAnalyser = null; inVC = false; muted = false;
+function leaveVC(silent) {
+  if (!inVC) return;
+  inVC = false;
+  try { proc && proc.disconnect(); } catch (e) {}
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; proc = null; muted = false; myLevel = 0;
+  try { silentAudio && silentAudio.pause(); } catch (e) {}
   $('vcBtn').className = 'off'; $('vcBtn').textContent = '🎙 VC参加';
   $('muteBtn').classList.add('hidden');
-  broadcast({ t: 'vc', v: false });
-  sys('VCから抜けました');
+  if (!silent) { send({ t: 'vc', v: false }, null, 1); sys('VCから抜けました'); }
   renderMembers();
 }
 
-function onIncomingCall(call) {
-  const m = members.get(call.peer);
-  if (!inVC || !localStream || !m) { call.close(); return; }
-  call.answer(localStream);
-  setupCall(call, m);
+function onAudio(m, bin) {
+  if (!bin || !bin.length) return;
+  let sum = 0;
+  const lin = new Float32Array(bin.length);
+  for (let i = 0; i < bin.length; i++) { lin[i] = MU_DEC[bin[i]]; sum += lin[i] * lin[i]; }
+  m.lvl = Math.min(1, Math.sqrt(sum / bin.length) * 6);
+  if (!inVC || !ctx) return; // VCに入っていない人には流さない
+  // 再生用のサンプリング周波数に合わせる
+  const outRate = ctx.sampleRate, outLen = Math.floor(lin.length * outRate / SR);
+  const buf = ctx.createBuffer(1, outLen, outRate);
+  const ch = buf.getChannelData(0), step = SR / outRate;
+  for (let i = 0; i < outLen; i++) {
+    const p = i * step, a = Math.floor(p), f = p - a;
+    ch[i] = lin[a] * (1 - f) + (lin[Math.min(a + 1, lin.length - 1)] || 0) * f;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(ctx.destination);
+  const now = ctx.currentTime;
+  if (m.next < now + 0.05 || m.next > now + 1.5) m.next = now + 0.3; // 揺れ対策の待ち時間
+  src.start(m.next);
+  m.next += buf.duration;
 }
 
-function setupCall(call, m) {
-  if (m.call && m.call !== call) { try { m.call.close(); } catch (e) {} }
-  m.call = call;
-  call.on('stream', rs => {
-    if (!m.audio) { m.audio = new Audio(); m.audio.autoplay = true; m.audio.playsInline = true; }
-    m.audio.srcObject = rs;
-    m.audio.play().catch(() => toast('音声再生がブロックされました。画面をタップしてください'));
-    m.an = makeAnalyser(rs);
-  });
-  call.on('close', () => { if (m.call === call) closeCall(m); });
-}
-
-function closeCall(m) {
-  if (m.call) { try { m.call.close(); } catch (e) {} m.call = null; }
-  if (m.audio) { m.audio.srcObject = null; m.audio = null; }
-  m.an = null;
-}
-
-function makeAnalyser(stream) {
-  try {
-    const src = audioCtx.createMediaStreamSource(stream);
-    const an = audioCtx.createAnalyser(); an.fftSize = 512;
-    src.connect(an);
-    return { an, buf: new Uint8Array(an.fftSize) };
-  } catch (e) { return null; }
-}
-function level(a) {
-  if (!a) return 0;
-  a.an.getByteTimeDomainData(a.buf);
-  let sum = 0; for (const v of a.buf) { const x = (v - 128) / 128; sum += x * x; }
-  return Math.min(1, Math.sqrt(sum / a.buf.length) * 5);
-}
 function meterLoop() {
-  if (!inVC) { document.querySelectorAll('.meter').forEach(el => el.style.setProperty('--lvl', 0)); return; }
-  if (myMeter) myMeter.style.setProperty('--lvl', muted ? 0 : level(myAnalyser).toFixed(2));
-  members.forEach(m => { if (m.el) m.el.style.setProperty('--lvl', m.muted ? 0 : level(m.an).toFixed(2)); });
-  requestAnimationFrame(meterLoop);
+  if (myMeter) myMeter.style.setProperty('--lvl', (inVC && !muted && hang > 0 ? myLevel : 0).toFixed(2));
+  members.forEach(m => {
+    if (m.el) m.el.style.setProperty('--lvl', m.muted ? 0 : m.lvl.toFixed(2));
+    m.lvl *= 0.88;
+  });
+  if (inVC) requestAnimationFrame(meterLoop);
+  else document.querySelectorAll('.meter').forEach(el => el.style.setProperty('--lvl', 0));
 }
-
-/* ---------- 後片付け ---------- */
-let tornDown = false;
-function teardown() {
-  if (tornDown) return; tornDown = true;
-  broadcast({ t: 'bye' });
-  if (localStream) localStream.getTracks().forEach(t => t.stop());
-  try { lobbyPeer && lobbyPeer.destroy(); } catch (e) {}
-  try { peer && peer.destroy(); } catch (e) {}
-}
-addEventListener('pagehide', teardown);
-addEventListener('beforeunload', teardown);
+// VCに入っていなくても相手のマークは動かす
+setInterval(() => { if (!inVC && entered) { members.forEach(m => { if (m.el) m.el.style.setProperty('--lvl', m.muted ? 0 : m.lvl.toFixed(2)); m.lvl *= 0.6; }); } }, 100);
 })();
 </script>
 </body>

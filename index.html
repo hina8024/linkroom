@@ -127,6 +127,27 @@ body.shake #app{animation:shake .6s ease-in-out}
 [data-theme=craft]{--bg:#121410;--panel:#1b1f18;--panel2:#252b20;--line:#343c2d;--accent:#5dbb3f;--ok:#8fd16a}
 [data-theme=light]{--bg:#f5f6fa;--panel:#ffffff;--panel2:#eef0f5;--line:#dde1ea;--text:#1b1f2a;--sub:#6b7385;--accent:#3b6ff5;--ok:#16a36a;--ng:#e5484d}
 [data-theme=light] .msg:hover{background:rgba(0,0,0,.03)}
+/* ---- 着せかえ ---- */
+:root{--key:var(--panel2);--keytext:var(--text);--keyshadow:rgba(0,0,0,.35)}
+.key,.tools button{background:var(--key);color:var(--keytext);border:1px solid var(--line);box-shadow:0 3px 0 var(--keyshadow);transition:transform .05s}
+.key:active,.tools button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--keyshadow)}
+#deco{display:flex;justify-content:space-around;align-items:center;padding:4px 10px;font-size:20px;border-top:1px solid var(--line);background:var(--panel2);letter-spacing:2px;user-select:none}
+#deco span{display:inline-block;animation:bob 2.4s ease-in-out infinite}
+#deco span:nth-child(2n){animation-delay:.6s}
+#deco span:nth-child(3n){animation-delay:1.2s}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+#log{background-repeat:repeat;background-size:140px 140px}
+.sw-neko{background:linear-gradient(135deg,#fff7ef 50%,#ff8fab 50%);border:1px solid #e8cbb5}
+.sw-ahiru{background:linear-gradient(135deg,#fff3b0 50%,#4fb8e0 50%);border:1px solid #cfe8f5}
+.sw-retro{background:linear-gradient(135deg,#0b0820 50%,#ffd400 50%)}
+[data-theme=neko]{--bg:#fff7ef;--panel:#fffdfa;--panel2:#ffeede;--line:#f0d5bf;--text:#4a3428;--sub:#9b7d6b;--accent:#ff7f9f;--ok:#e07a5f;--ng:#e5484d;--key:#ffe3cf;--keytext:#5a3a2a;--keyshadow:#e2b89a}
+[data-theme=ahiru]{--bg:#f2fbff;--panel:#ffffff;--panel2:#fff6c9;--line:#cfe8f5;--text:#23384a;--sub:#6d8597;--accent:#2fa4d6;--ok:#f4a300;--ng:#e5484d;--key:#fff1a8;--keytext:#3b3200;--keyshadow:#e5c94a}
+[data-theme=retro]{--bg:#0b0820;--panel:#120d33;--panel2:#1d1650;--line:#3a2f9a;--text:#e9e6ff;--sub:#9a93d6;--accent:#ffd400;--ok:#00e5ff;--ng:#ff3d6e;--key:#140f3d;--keytext:#ffd400;--keyshadow:#5b4cff}
+[data-theme=retro] .key,[data-theme=retro] .tools button{border:2px solid #5b4cff;font-family:ui-monospace,Menlo,Consolas,monospace;text-shadow:0 0 6px rgba(255,212,0,.7)}
+[data-theme=retro] .logo,[data-theme=retro] #rlResult{font-family:ui-monospace,Menlo,Consolas,monospace;color:#ffd400;text-shadow:0 0 8px rgba(255,212,0,.7)}
+[data-theme=neko] .msg:hover,[data-theme=ahiru] .msg:hover{background:rgba(0,0,0,.03)}
+[data-theme=neko] #sendBtn,[data-theme=ahiru] #sendBtn{font-size:18px}
+#swatches{grid-template-columns:repeat(3,1fr)}
 .meta:empty{display:none}
 .msg.own .meta{color:var(--ok)}
 .acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;padding:6px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;width:max-content;max-width:100%}
@@ -226,15 +247,13 @@ body.shake #app{animation:shake .6s ease-in-out}
       <div class="tools">
         <button id="rlBtn">🎡 ルーレット</button>
         <button id="nudgeBtn">📳 つつく</button>
-        <button data-cmd="/dice">🎲</button>
-        <button data-cmd="/coin">🪙</button>
-        <button data-cmd="/omikuji">⛩</button>
-        <button data-cmd="/janken">✊</button>
+        <button data-cmd="/omikuji">⛩ おみくじ</button>
       </div>
       <div id="myKeys"></div>
     </div>
     <div id="typing"></div>
     <div id="editBar" class="hidden">✏ メッセージを編集中<button id="editCancel">キャンセル</button></div>
+    <div id="deco" class="hidden"></div>
     <div id="inputBar">
       <button class="ibtn" id="attachBtn" title="画像・動画を送る">＋</button>
       <button class="ibtn" id="trayBtn" title="マイキーボード・ツール">😊</button>
@@ -662,7 +681,8 @@ async function sendFile(f) {
 /* ---------- 表示 ---------- */
 function colorOf(id) {
   let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return 'hsl(' + (h % 360) + ',70%,68%)';
+  const light = LIGHT_THEMES.includes(document.documentElement.dataset.theme);
+  return 'hsl(' + (h % 360) + (light ? ',60%,42%)' : ',70%,68%)');
 }
 /* メッセージ1件ごとの情報 */
 const msgs = new Map(); // mid -> {div, body, from, own, isText, text, edited, reacts, readers, reactEl, metaEl}
@@ -1061,16 +1081,10 @@ function runCommand(text) {
   const [cmd, arg] = text.trim().split(/\s+/);
   const r = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
   switch (cmd.toLowerCase()) {
-    case '/dice': case '/サイコロ': {
-      const max = Math.min(Math.max(parseInt(arg) || 6, 2), 1000);
-      return '🎲 サイコロ(1〜' + max + ') → ' + (r(max) + 1);
-    }
-    case '/coin': case '/コイン': return '🪙 コイン → ' + (r(2) ? '表' : '裏');
     case '/omikuji': case '/おみくじ': return '⛩ おみくじ → ' + OMIKUJI[r(OMIKUJI.length)];
-    case '/janken': case '/じゃんけん': return ['✊ じゃんけん → グー', '✌ じゃんけん → チョキ', '🖐 じゃんけん → パー'][r(3)];
     case '/party': return '🎉🎉🎉';
     case '/help': case '/へるぷ':
-      sys('使えるコマンド： /dice（サイコロ・/dice 100 で1〜100） /coin（コイン） /omikuji（おみくじ） /janken（じゃんけん） /party（紙吹雪）　😊ボタン→🎡でルーレット');
+      sys('使えるコマンド： /omikuji（おみくじ） /party（紙吹雪）　😊ボタン→🎡でルーレット　🎨ボタンで着せかえ');
       return null;
     default:
       toast('そのコマンドはありません（/help で一覧）');
@@ -1169,13 +1183,37 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = async () => {
 });
 
 /* テーマ */
-const THEMES = { navy: 'ネイビー', mint: 'ミント', sakura: 'サクラ', purple: 'パープル', craft: 'マイクラ風', light: 'ライト' };
+const THEMES = { neko: '🐱🍖 ねこ&おにく', ahiru: '🦆🐶 アヒル&いぬ', retro: '👾 レトロゲーム', navy: 'ネイビー', mint: 'ミント', sakura: 'サクラ', purple: 'パープル', craft: 'マイクラ風', light: 'ライト' };
+const LIGHT_THEMES = ['light', 'neko', 'ahiru'];
+const SKINS = {
+  neko: { deco: ['🐱', '🍖', '🐾', '😺', '🍗', '🐟', '🐈', '🥩'], pattern: ['🐱', '🍖', '🐾'], send: '🐾', keys: ['🐱', '🐾', '🍖', 'にゃー', 'にゃるほど', '🍖おにく！', 'ごろにゃん', '😺', 'www', 'おk'] },
+  ahiru: { deco: ['🦆', '🐶', '🫧', '🐥', '🦴', '💧', '🐕', '🐣'], pattern: ['🦆', '🐶', '🫧'], send: '🦆', keys: ['🦆', '🐶', '🐥', 'ガァ', 'わん！', 'ぴよ', 'がぁがぁ', '🦴', 'www', 'おk'] },
+  retro: { deco: ['👾', '🕹', '⭐', '🍒', '👻', '💎', '🏆', '🎮'], pattern: ['👾', '⭐', '🕹'], send: '▶', keys: ['👾', '🕹', 'GG', 'ナイス！', 'START', 'GAME OVER', 'LV UP!', '1UP', 'www', 'おk'] },
+};
+let customKeys = false;
+try { customKeys = !!localStorage.getItem('lr_keys'); } catch (e) {}
+function patternUrl(list, dark) {
+  const op = dark ? 0.10 : 0.13;
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'>" +
+    "<text x='12' y='40' font-size='26' opacity='" + op + "'>" + list[0] + "</text>" +
+    "<text x='80' y='70' font-size='22' opacity='" + op + "' transform='rotate(15 90 60)'>" + list[1] + "</text>" +
+    "<text x='30' y='118' font-size='20' opacity='" + op + "'>" + list[2] + "</text></svg>";
+  return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+}
 let theme = 'navy';
 try { theme = localStorage.getItem('lr_theme') || 'navy'; } catch (e) {}
 function applyTheme(t) {
   if (!THEMES[t]) t = 'navy';
   theme = t; document.documentElement.dataset.theme = t;
   try { localStorage.setItem('lr_theme', t); } catch (e) {}
+  const sk = SKINS[t];
+  $('log').style.backgroundImage = sk ? patternUrl(sk.pattern, t === 'retro') : '';
+  const deco = $('deco'); deco.innerHTML = '';
+  if (sk) { sk.deco.forEach(e => { const sp = document.createElement('span'); sp.textContent = e; deco.appendChild(sp); }); deco.classList.remove('hidden'); }
+  else deco.classList.add('hidden');
+  $('sendBtn').textContent = sk ? sk.send : '送信';
+  if (!customKeys) { myKeys = sk ? sk.keys.slice() : DEFAULT_KEYS.slice(); renderKeys(); }
+  if (entered) renderMembers();
   document.querySelectorAll('.sw').forEach(el => el.classList.toggle('sel', el.dataset.t === t));
 }
 (function buildSwatches() {
@@ -1200,9 +1238,15 @@ $('keysSave').onclick = () => {
   const list = $('keysEdit').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 40).map(x => x.slice(0, 30));
   myKeys = list.length ? list : DEFAULT_KEYS.slice();
   try { localStorage.setItem('lr_keys', JSON.stringify(myKeys)); } catch (e) {}
+  customKeys = true;
   renderKeys(); toast('マイキーボードを保存しました');
 };
-$('keysReset').onclick = () => { $('keysEdit').value = DEFAULT_KEYS.join('\n'); };
+$('keysReset').onclick = () => {
+  try { localStorage.removeItem('lr_keys'); } catch (e) {}
+  customKeys = false;
+  myKeys = SKINS[theme] ? SKINS[theme].keys.slice() : DEFAULT_KEYS.slice();
+  $('keysEdit').value = myKeys.join('\n'); renderKeys(); toast('着せかえの初期キーに戻しました');
+};
 
 /* ルーレット */
 $('rlBtn').onclick = () => { $('rlSetup').classList.remove('hidden'); setTimeout(() => $('rlItems').focus(), 50); };
